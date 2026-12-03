@@ -11,9 +11,10 @@ import { createMusicDirector, startMusicOnFirstGesture } from '../../audio/proce
 import { EUCLID_SIEGE_TRACK } from '../../audio/tracks'
 import { useAudioResource } from '../../audio/useAudioResource'
 import GameIntro from '../../ui/GameIntro'
-import EuclidSiegeTutorial from './EuclidSiegeTutorialView'
+import EuclidSiegeTutorial from './EuclidSiegeTutorial'
 import type { EuclidTutorialStep } from './euclidSiegeTutorialCopy'
 import EuclidSiegeHud, { type SiegeMoveDirection } from './EuclidSiegeHud'
+import { computeEuclidSiegeXp, recordEuclidSiegeProgress } from './progressionAdapter'
 import EuclidSiegeScene, {
   createMutableSiegeControls,
   queueSiegeAction,
@@ -59,6 +60,7 @@ export default function EuclidSiegePage(): JSX.Element {
   const [tutorialStep, setTutorialStep] = useState<EuclidTutorialStep>(1)
   const [runKey, setRunKey] = useState(0)
   const stateRef = useRef<SiegeState>(createSiegeState())
+  const recordedRunRef = useRef(false)
   const controls = useRef(createMutableSiegeControls())
   const touchDirections = useRef(new Set<SiegeMoveDirection>())
   const [snapshot, setSnapshot] = useState<SiegeState>(stateRef.current)
@@ -102,6 +104,7 @@ export default function EuclidSiegePage(): JSX.Element {
   const beginSiege = useCallback(() => {
     const fresh = createSiegeState()
     stateRef.current = fresh
+    recordedRunRef.current = false
     clearControls()
     setSnapshot(fresh)
     setResult(null)
@@ -134,6 +137,16 @@ export default function EuclidSiegePage(): JSX.Element {
 
   const finish = useCallback((ending: 'victory' | 'defeat', state: SiegeState) => {
     clearControls()
+    if (!recordedRunRef.current) {
+      recordedRunRef.current = true
+      const wavesSurvived = Math.max(0, state.waveIndex + 1)
+      recordEuclidSiegeProgress({
+        outcome: ending,
+        score: state.score,
+        duration: state.elapsedMs,
+        xp: computeEuclidSiegeXp(ending, state.score, wavesSurvived),
+      })
+    }
     setSnapshot(state)
     setResult(state)
     setPhase(ending)
@@ -157,6 +170,7 @@ export default function EuclidSiegePage(): JSX.Element {
       enemies: spawnSiegeWave(0),
     }
     stateRef.current = tutorialState
+    recordedRunRef.current = false
     clearControls()
     setSnapshot(tutorialState)
     setTutorialStep(1)

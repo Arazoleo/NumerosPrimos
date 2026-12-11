@@ -5,11 +5,11 @@
   display: grid;
   width: min(15.5rem, calc(100vw - 1.5rem));
   padding: 0.55rem 0.65rem;
-  border: 1px solid color-mix(in srgb, var(--pep-accent) 28%, transparent);
-  color: #eafcff;
-  background: rgba(3, 10, 18, 0.84);
-  box-shadow: 0 0.8rem 2.5rem rgba(0, 0, 0, 0.3);
-  backdrop-filter: blur(10px);
+  border: 2px solid var(--pvo-ink);
+  color: var(--pvo-ink);
+  background: var(--pvo-paper);
+  box-shadow: 3px 3px 0 var(--pvo-ink);
+  backdrop-filter: none;
   pointer-events: auto;
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
@@ -44,7 +44,7 @@
 
 .pep-hud header small {
   grid-column: 2;
-  color: rgba(202, 224, 232, 0.48);
+  color: var(--pvo-ink);
   font-size: 0.38rem;
   line-height: 1;
   letter-spacing: 0.1em;
@@ -54,15 +54,15 @@
   grid-row: 1 / 3;
   grid-column: 3;
   padding-left: 0.5rem;
-  color: rgba(220, 240, 246, 0.62);
-  border-left: 1px solid rgba(180, 224, 235, 0.12);
+  color: var(--pvo-ink);
+  border-left: 2px solid var(--pvo-ink);
   font-size: 0.4rem;
   text-decoration: none;
   letter-spacing: 0.08em;
 }
 
 .pep-hud header a:hover,
-.pep-hud header a:focus-visible { color: #fff; }
+.pep-hud header a:focus-visible { color: var(--pvo-ink); }
 
 .pep-hud__members {
   display: flex;
@@ -71,7 +71,7 @@
   margin-top: 0.48rem;
   padding-top: 0.45rem;
   overflow: hidden;
-  border-top: 1px solid rgba(180, 224, 235, 0.1);
+  border-top: 2px solid var(--pvo-ink);
 }
 
 .pep-hud__members > span {
@@ -88,7 +88,7 @@
   flex: 0 0 auto;
   place-items: center;
   color: #071019;
-  border: 1px solid color-mix(in srgb, var(--pep-member-color, var(--pep-accent)) 70%, white);
+  border: 2px solid var(--pvo-ink);
   border-radius: 50%;
   background: var(--pep-member-color, var(--pep-accent));
   box-shadow: 0 0 0.7rem color-mix(in srgb, var(--pep-member-color, var(--pep-accent)) 38%, transparent);
@@ -100,7 +100,7 @@
 .pep-hud__members b {
   max-width: 4.2rem;
   overflow: hidden;
-  color: rgba(224, 242, 247, 0.7);
+  color: var(--pvo-ink);
   font-size: 0.38rem;
   font-weight: 650;
   text-overflow: ellipsis;
@@ -123,14 +123,14 @@
   bottom: 3rem;
   left: 1.65rem;
   --pep-accent: #f6bd62;
-  background: rgba(15, 7, 7, 0.86);
+  background: var(--pvo-paper);
 }
 
 .pep-hud--catacombs {
   bottom: 1.15rem;
   left: 50%;
   --pep-accent: #71f29f;
-  background: rgba(2, 10, 7, 0.88);
+  background: var(--pvo-paper);
   transform: translateX(-50%);
 }
 

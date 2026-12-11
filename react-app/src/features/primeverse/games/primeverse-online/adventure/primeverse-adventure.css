@@ -7,15 +7,13 @@
   left: clamp(1rem, 3vw, 3.5rem);
   width: min(21rem, calc(100vw - 2rem));
   padding: 1rem 1.05rem 0.9rem;
-  border: 1px solid rgba(var(--adventure-rgb), 0.24);
+  border: 2px solid var(--pvo-ink);
   border-left: 2px solid var(--adventure-accent);
-  background:
-    linear-gradient(112deg, rgba(var(--adventure-rgb), 0.08), transparent 52%),
-    rgba(4, 10, 20, 0.86);
-  box-shadow: 0 1.2rem 3.5rem rgba(0, 0, 0, 0.28);
-  color: #e9f5ff;
+  background: var(--pvo-paper);
+  box-shadow: 3px 3px 0 var(--pvo-ink);
+  color: var(--pvo-ink);
   pointer-events: none;
-  backdrop-filter: blur(12px);
+  backdrop-filter: none;
   animation: pvo-adventure-arrive 360ms ease-out both;
 }
 
@@ -32,13 +30,11 @@
 .pvo-adventure--horror {
   --adventure-accent: #c7ff66;
   --adventure-rgb: 199, 255, 102;
-  background:
-    radial-gradient(circle at 88% 0, rgba(118, 7, 40, 0.22), transparent 48%),
-    rgba(3, 8, 11, 0.91);
+  background: var(--pvo-paper);
 }
 
 .pvo-adventure.is-complete {
-  border-left-color: #a8ffca;
+  border-left-color: var(--pvo-ink);
 }
 
 .pvo-adventure__header,
@@ -58,20 +54,20 @@
 }
 
 .pvo-adventure__header b {
-  color: rgba(230, 243, 255, 0.62);
+  color: var(--pvo-ink);
   font-size: 0.63rem;
 }
 
 .pvo-adventure h2 {
   margin: 0.52rem 0 0.35rem;
-  color: #f2f8ff;
+  color: var(--pvo-ink);
   font: 500 clamp(1rem, 1.35vw, 1.22rem)/1.12 var(--pvo-display, sans-serif);
   letter-spacing: -0.02em;
 }
 
 .pvo-adventure > p {
   margin: 0;
-  color: rgba(218, 231, 245, 0.68);
+  color: var(--pvo-ink);
   font: 400 0.7rem/1.52 var(--pvo-sans, sans-serif);
 }
 
@@ -87,26 +83,26 @@
   width: var(--adventure-progress);
   height: 100%;
   background: var(--adventure-accent);
-  box-shadow: 0 0 0.7rem rgba(var(--adventure-rgb), 0.7);
+  box-shadow: 3px 3px 0 var(--pvo-ink);
   transition: width 420ms ease;
 }
 
 .pvo-adventure__horror {
   margin-top: 0.75rem;
   padding-top: 0.7rem;
-  border-top: 1px solid rgba(var(--adventure-rgb), 0.14);
+  border-top: 2px solid var(--pvo-ink);
 }
 
 .pvo-adventure__integrity > span,
 .pvo-adventure__inventory {
-  color: rgba(220, 234, 226, 0.62);
+  color: var(--pvo-ink);
   font: 600 0.55rem/1.2 var(--pvo-mono, ui-monospace, monospace);
   letter-spacing: 0.1em;
 }
 
 .pvo-adventure__integrity > span b,
 .pvo-adventure__inventory b {
-  color: #effff1;
+  color: var(--pvo-ink);
 }
 
 .pvo-adventure__integrity > i {
@@ -139,9 +135,9 @@
 .pvo-adventure__actions button,
 .pvo-adventure__reset {
   min-height: 2rem;
-  border: 1px solid rgba(var(--adventure-rgb), 0.22);
+  border: 2px solid var(--pvo-ink);
   background: rgba(var(--adventure-rgb), 0.06);
-  color: rgba(233, 246, 238, 0.8);
+  color: var(--pvo-ink);
   font: 600 0.54rem/1 var(--pvo-mono, ui-monospace, monospace);
   letter-spacing: 0.09em;
   cursor: pointer;
@@ -158,7 +154,7 @@
 .pvo-adventure__actions button.is-active {
   border-color: var(--adventure-accent);
   background: rgba(var(--adventure-rgb), 0.15);
-  color: #fff;
+  color: var(--pvo-ink);
 }
 
 .pvo-adventure__actions button:disabled {
@@ -171,7 +167,7 @@
   width: 1.25rem;
   height: 1.25rem;
   place-items: center;
-  border: 1px solid rgba(var(--adventure-rgb), 0.32);
+  border: 2px solid var(--pvo-ink);
   color: var(--adventure-accent);
   font: inherit;
 }
@@ -185,14 +181,14 @@
 .pvo-adventure__feedback {
   margin-top: 0.65rem;
   padding-top: 0.58rem;
-  border-top: 1px solid rgba(255, 255, 255, 0.08);
-  color: rgba(230, 241, 250, 0.72);
+  border-top: 2px solid var(--pvo-ink);
+  color: var(--pvo-ink);
   font: 500 0.62rem/1.42 var(--pvo-mono, ui-monospace, monospace);
 }
 
-.pvo-adventure__feedback.is-success { color: #a8ffca; }
-.pvo-adventure__feedback.is-warning { color: #ffd273; }
-.pvo-adventure__feedback.is-danger { color: #ff849f; }
+.pvo-adventure__feedback.is-success { color: var(--pvo-ink); }
+.pvo-adventure__feedback.is-warning { color: var(--pvo-ink); }
+.pvo-adventure__feedback.is-danger { color: var(--pvo-ink); }
 
 @keyframes pvo-adventure-arrive {
   from { opacity: 0; transform: translateX(-0.65rem); }
@@ -205,7 +201,7 @@
     left: 0.7rem;
     width: min(19rem, calc(100vw - 1.4rem));
     padding: 0.75rem 0.8rem 0.7rem;
-    backdrop-filter: blur(8px);
+    backdrop-filter: none;
   }
 
   .pvo-adventure h2 { font-size: 0.95rem; }

@@ -51,12 +51,103 @@ export const SECRET_POINTS = [
   { id: 'secret-constellation', label: 'constelação prima', position: [0, 1, -39] as Vec3Tuple },
 ] as const
 
+/** Caminhos de pedra que ligam a praça e o núcleo aos marcos. */
+export const VILLAGE_PATHS: readonly { readonly from: Vec3Tuple; readonly to: Vec3Tuple; readonly width: number }[] = [
+  { from: [0, 0, 7], to: [0, 0, 3.4], width: 2.6 },
+  { from: [-5.2, 0, -2.2], to: [-15.6, 0, -4.2], width: 2.4 },
+  { from: [5.2, 0, -2.2], to: [16.4, 0, -4.2], width: 2.4 },
+  { from: [-6.2, 0, -7], to: [-15.8, 0, -20.4], width: 2.4 },
+  { from: [6.2, 0, -7], to: [15.8, 0, -20.4], width: 2.4 },
+  { from: [0, 0, -9], to: [0, 0, -31.2], width: 2.4 },
+  { from: [0, 0, 20.2], to: [0, 0, 27], width: 1.9 },
+]
+
+export interface VillageHouse {
+  readonly x: number
+  readonly z: number
+  readonly yaw: number
+  readonly width: number
+  readonly depth: number
+  readonly height: number
+  readonly variant: number
+}
+
+/** Casinhas em volta da vila: [ângulo em graus a partir de +Z, raio, largura, fundo, altura]. */
+const HOUSE_LAYOUT: readonly (readonly [number, number, number, number, number])[] = [
+  [25, 38.4, 4.2, 3.6, 3.1], [-25, 38.4, 4, 3.4, 3.4],
+  [45, 39, 3.8, 3.4, 4.2], [-45, 39, 4.4, 3.6, 3],
+  [65, 38.6, 4.2, 3.8, 3.3], [-65, 38.6, 3.6, 3.4, 4.4],
+  [84, 40, 3.6, 3.2, 3], [-84, 40, 3.8, 3.4, 3.2],
+  [120, 39, 4.4, 3.8, 3.6], [-120, 39, 4, 3.6, 4],
+  [160, 39.6, 3.8, 3.4, 3.2], [-160, 39.6, 4.2, 3.6, 3.4],
+  [55, 31.5, 3.4, 3, 2.8], [-55, 31.5, 3.6, 3.2, 3.6],
+  [76, 31.8, 3.2, 3, 3.2], [-76, 31.8, 3.4, 3, 2.9],
+  [100, 33, 3.4, 3.2, 3], [-100, 33, 3.6, 3, 3.3],
+]
+
+export const VILLAGE_HOUSES: readonly VillageHouse[] = HOUSE_LAYOUT.map(([degrees, radius, width, depth, height], index) => {
+  const angle = degrees * Math.PI / 180
+  const x = Math.sin(angle) * radius
+  const z = Math.cos(angle) * radius
+  return { x, z, yaw: Math.atan2(-x, -z), width, depth, height, variant: index % 4 }
+})
+
+export interface VillageTree {
+  readonly x: number
+  readonly z: number
+  readonly scale: number
+  readonly kind: number
+}
+
+function seeded(seed: number): () => number {
+  let state = seed >>> 0
+  return () => {
+    state = (state + 0x6d2b79f5) >>> 0
+    let t = state
+    t = Math.imul(t ^ (t >>> 15), t | 1)
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+  }
+}
+
+function distanceToSegment(x: number, z: number, from: Vec3Tuple, to: Vec3Tuple): number {
+  const dx = to[0] - from[0]
+  const dz = to[2] - from[2]
+  const lengthSq = dx * dx + dz * dz
+  const t = lengthSq === 0 ? 0 : Math.max(0, Math.min(1, ((x - from[0]) * dx + (z - from[2]) * dz) / lengthSq))
+  return Math.hypot(x - (from[0] + dx * t), z - (from[2] + dz * t))
+}
+
+/** Árvores determinísticas: o mesmo bosque para todo mundo, longe de caminhos e marcos. */
+export const VILLAGE_TREES: readonly VillageTree[] = (() => {
+  const random = seeded(257)
+  const trees: VillageTree[] = []
+  const clear = (x: number, z: number) => (
+    ONLINE_LANDMARKS.every((landmark) => Math.hypot(x - landmark.position[0], z - landmark.position[2]) > (landmark.id === 'spawn' ? 9.5 : 6.4))
+    && VILLAGE_HOUSES.every((house) => Math.hypot(x - house.x, z - house.z) > 4.4)
+    && VILLAGE_PATHS.every((path) => distanceToSegment(x, z, path.from, path.to) > path.width / 2 + 1.4)
+    && Object.values(PORTAL_ROUTES).every((portal) => portal.fromRealm !== 'nexus' || Math.hypot(x - portal.source[0], z - portal.source[2]) > 4.2)
+    && trees.every((tree) => Math.hypot(x - tree.x, z - tree.z) > 3)
+  )
+  for (let attempt = 0; attempt < 900 && trees.length < 46; attempt += 1) {
+    const angle = random() * Math.PI * 2
+    const radius = 12 + Math.sqrt(random()) * 30.5
+    const x = Math.sin(angle) * radius
+    const z = Math.cos(angle) * radius
+    if (radius > 42.6 || !clear(x, z)) continue
+    trees.push({ x, z, scale: 0.85 + random() * 0.55, kind: Math.floor(random() * 3) })
+  }
+  return trees
+})()
+
 export const CIRCLE_COLLIDERS: readonly CircleCollider[] = [
   { x: 0, z: 0, radius: 3.35 },
   { x: -21, z: -5, radius: 2.5 },
   { x: -18, z: -24, radius: 3.2 },
   { x: 0, z: -35, radius: 3.4 },
-] as const
+  ...VILLAGE_HOUSES.map((house) => ({ x: house.x, z: house.z, radius: Math.max(house.width, house.depth) * 0.58 })),
+  ...VILLAGE_TREES.map((tree) => ({ x: tree.x, z: tree.z, radius: 0.42 * tree.scale })),
+]
 
 export const BOX_COLLIDERS: readonly BoxCollider[] = [
   { minX: 17.2, maxX: 24.8, minZ: -8.2, maxZ: -1.9 },

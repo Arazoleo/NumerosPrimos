@@ -1,8 +1,8 @@
 export const members = [
   { file: 'grasi',   name: 'Grasiele',  role: 'Coordenadora', prime: 2,  isCoord: true,
     bio: 'Coordenadora do projeto e pesquisadora em Teoria Algébrica dos Números e Teoria da Informação.' },
-  { file: 'luzia',   name: 'Luzia',     role: 'Coordenadora', prime: 3,  isCoord: true,
-    bio: 'Coordenadora do projeto Números Primos e Criptografia.' },
+  { file: 'luzia',   name: 'Luzia',     role: 'Vice-coordenadora', prime: 3,  isCoord: true,
+    bio: 'Vice-coordenadora do projeto e pesquisadora na área de Estatística.' },
   { file: 'leo',     name: 'Leonardo',  role: 'Membro',       prime: 5,
     bio: 'Tech Lead do time de desenvolvimento e pesquisador em Inteligência Artificial.' },
   { file: 'abreu',   name: 'Pedro',     role: 'Membro',       prime: 7,

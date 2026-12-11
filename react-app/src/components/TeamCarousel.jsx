@@ -120,7 +120,7 @@ export default function TeamCarousel() {
                     <img src={`/assets/${m.file}.jpg`} alt={m.name} draggable="false" />
                     {m.isCoord && (
                       <div className="car-badge coord">
-                        <StarIcon size={11} /> Coordenadora
+                        <StarIcon size={11} /> {m.role}
                       </div>
                     )}
                     {!m.isCoord && <div className="car-badge">#{m.prime}</div>}

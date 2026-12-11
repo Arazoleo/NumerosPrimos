@@ -1,4 +1,4 @@
-import { PORTAL_IDS, type PortalId } from './realms'
+import { PORTAL_IDS, type PortalId } from './realms.js'
 
 export const ACTIVITY_IDS = [
   'nexus',

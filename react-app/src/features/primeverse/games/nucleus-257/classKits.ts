@@ -5,10 +5,10 @@ import {
   type AbilitySlot,
   type HeroId,
   type HeroKit,
-} from './types'
+} from './types.js'
 
-export { ABILITY_SLOTS, HERO_IDS } from './types'
-export type { AbilitySlot, HeroId, HeroKit } from './types'
+export { ABILITY_SLOTS, HERO_IDS } from './types.js'
+export type { AbilitySlot, HeroId, HeroKit } from './types.js'
 
 function defineAbility(definition: AbilityDefinition): AbilityDefinition {
   return Object.freeze({

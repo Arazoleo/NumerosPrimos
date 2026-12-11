@@ -1,4 +1,4 @@
-import { getHeroKit } from './classKits'
+import { getHeroKit } from './classKits.js'
 import {
   ABILITY_SLOTS,
   type AbilityCastResult,
@@ -18,7 +18,7 @@ import {
   type PylonPrime,
   type TimedCombatStatus,
   type Vec3,
-} from './types'
+} from './types.js'
 
 export const ULTIMATE_MAX_CHARGE = 100
 /** Five seconds keeps an elimination meaningful without removing a player from the fight for long. */
@@ -992,4 +992,4 @@ export type {
   ObjectiveAdvanceInput,
   TeamId,
   Vec3,
-} from './types'
+} from './types.js'

@@ -1,0 +1,215 @@
+/*
+ * A tela de entrada de todos os jogos. Mesma linguagem do hub: quase-preto,
+ * Instrument Sans, uma linha fina, um único botão claro. O nome tem uma
+ * palavra em itálico serifado na cor do jogo — é a única ornamentação.
+ */
+.game-intro {
+  --intro-ink: #f2f2f0;
+  --intro-muted: #a3a3ab;
+  --intro-dim: #66666f;
+  --intro-line: rgb(242 242 240 / 12%);
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  padding:
+    max(24px, env(safe-area-inset-top))
+    max(clamp(22px, 6vw, 88px), env(safe-area-inset-right))
+    max(24px, env(safe-area-inset-bottom))
+    max(clamp(22px, 6vw, 88px), env(safe-area-inset-left));
+  overflow: hidden auto;
+  background:
+    radial-gradient(90% 70% at 85% 100%, color-mix(in srgb, var(--intro-accent) 10%, transparent), transparent 60%),
+    #0b0b0d;
+  color: var(--intro-ink);
+  font-family: var(--pv-font-ui, 'Instrument Sans', system-ui, sans-serif);
+  -webkit-font-smoothing: antialiased;
+  pointer-events: auto;
+  isolation: isolate;
+}
+
+.game-intro *, .game-intro *::before, .game-intro *::after { box-sizing: border-box; }
+
+/* Grade de pontos muito discreta: dá textura sem competir com o texto. */
+.game-intro::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background-image: radial-gradient(rgb(242 242 240 / 9%) 1px, transparent 1.2px);
+  background-size: 28px 28px;
+  mask-image: linear-gradient(90deg, transparent, #000 40%, #000 70%, transparent);
+}
+
+.game-intro__back {
+  grid-row: 1;
+  justify-self: start;
+  display: inline-flex;
+  align-items: center;
+  min-height: 40px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--intro-muted);
+  font: 400 14px/1 var(--pv-font-ui, 'Instrument Sans', sans-serif);
+  text-decoration: none;
+  cursor: pointer;
+  transition: color .2s ease;
+  animation: game-intro-rise .7s cubic-bezier(.2, .8, .2, 1) both;
+}
+
+.game-intro__back:hover,
+.game-intro__back:focus-visible { color: var(--intro-ink); }
+
+.game-intro__mark {
+  position: absolute;
+  right: clamp(-40px, -2vw, 0px);
+  bottom: -.18em;
+  z-index: -1;
+  font: 600 clamp(240px, 46vw, 720px)/.8 var(--pv-font-ui, 'Instrument Sans', sans-serif);
+  letter-spacing: -.06em;
+  color: transparent;
+  -webkit-text-stroke: 1px color-mix(in srgb, var(--intro-accent) 26%, transparent);
+  pointer-events: none;
+  user-select: none;
+  animation: game-intro-mark 1.4s cubic-bezier(.16, .84, .3, 1) both;
+}
+
+.game-intro__body {
+  grid-row: 2;
+  align-self: center;
+  width: min(760px, 100%);
+  padding-block: clamp(24px, 6vh, 64px);
+}
+
+.game-intro__title {
+  margin: 0;
+  font: 600 clamp(44px, 8.4vw, 120px)/.95 var(--pv-font-ui, 'Instrument Sans', sans-serif);
+  letter-spacing: -.045em;
+  text-wrap: balance;
+  animation: game-intro-rise .8s cubic-bezier(.2, .8, .2, 1) both;
+}
+
+.game-intro__title em {
+  padding-right: .04em;
+  color: var(--intro-accent);
+  font-family: 'Instrument Serif', Georgia, serif;
+  font-style: italic;
+  font-weight: 400;
+  letter-spacing: -.02em;
+}
+
+.game-intro__instruction {
+  max-width: 48ch;
+  margin: clamp(22px, 3vw, 32px) 0 0;
+  padding-top: clamp(18px, 2.4vw, 24px);
+  border-top: 1px solid var(--intro-line);
+  color: var(--intro-muted);
+  font: 400 clamp(15px, 1.5vw, 18px)/1.55 var(--pv-font-ui, 'Instrument Sans', sans-serif);
+  animation: game-intro-rise .8s cubic-bezier(.2, .8, .2, 1) 100ms both;
+}
+
+.game-intro__action {
+  display: inline-flex;
+  align-items: center;
+  gap: 14px;
+  min-height: 52px;
+  margin-top: clamp(28px, 4vw, 40px);
+  padding: 0 22px 0 24px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--intro-accent);
+  color: #0b0b0d;
+  font: 600 16px/1 var(--pv-font-ui, 'Instrument Sans', sans-serif);
+  cursor: pointer;
+  transition: transform .25s cubic-bezier(.2, .8, .2, 1), filter .2s ease;
+  animation: game-intro-rise .8s cubic-bezier(.2, .8, .2, 1) 200ms both;
+}
+
+.game-intro__action i {
+  position: relative;
+  display: block;
+  width: 18px;
+  height: 1.5px;
+  background: currentColor;
+  transition: width .25s cubic-bezier(.2, .8, .2, 1);
+}
+
+.game-intro__action i::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  right: 0;
+  width: 7px;
+  height: 7px;
+  border-top: 1.5px solid currentColor;
+  border-right: 1.5px solid currentColor;
+  transform: translateY(-50%) rotate(45deg);
+}
+
+.game-intro__action:hover { filter: brightness(1.08); transform: translateY(-1px); }
+
+/* Retorno imediato do clique enquanto a cena do jogo é montada. */
+.game-intro__action[data-starting] { cursor: progress; filter: brightness(.92); }
+.game-intro__action[data-starting] i { animation: game-intro-loading .7s ease-in-out infinite alternate; }
+
+@keyframes game-intro-loading { from { width: 10px; } to { width: 30px; } }
+.game-intro__action:hover i { width: 26px; }
+
+.game-intro__action:focus-visible,
+.game-intro__back:focus-visible {
+  outline: 2px solid var(--intro-accent);
+  outline-offset: 4px;
+}
+
+.game-intro__extra {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin-top: 16px;
+  animation: game-intro-rise .8s cubic-bezier(.2, .8, .2, 1) 300ms both;
+}
+
+.game-intro__keys {
+  margin: clamp(22px, 3vw, 32px) 0 0;
+  color: var(--intro-dim);
+  font: 400 11px/1.6 var(--pv-font-mono, 'JetBrains Mono', monospace);
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  animation: game-intro-rise .8s cubic-bezier(.2, .8, .2, 1) 260ms both;
+}
+
+@keyframes game-intro-rise {
+  from { opacity: 0; transform: translateY(14px); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes game-intro-mark {
+  from { opacity: 0; transform: translateY(40px); }
+  to { opacity: 1; transform: none; }
+}
+
+@media (max-width: 560px) {
+  .game-intro__action { width: 100%; justify-content: space-between; }
+  .game-intro__extra > button { flex: 1 1 100%; }
+}
+
+@media (max-height: 560px) {
+  .game-intro__body { padding-block: 12px; }
+  .game-intro__title { font-size: clamp(36px, 7vw, 72px); }
+  .game-intro__instruction { margin-top: 14px; padding-top: 12px; }
+  .game-intro__action { margin-top: 18px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .game-intro__mark,
+  .game-intro__title,
+  .game-intro__instruction,
+  .game-intro__action,
+  .game-intro__keys,
+  .game-intro__extra,
+  .game-intro__back { animation: none !important; }
+}

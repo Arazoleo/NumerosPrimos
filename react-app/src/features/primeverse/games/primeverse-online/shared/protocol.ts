@@ -19,8 +19,8 @@ import {
   type ActivityMovementProfile,
   type ActivityRunId,
   type ExpeditionActivityId,
-} from './activities'
-import { isInsideRealm, PORTAL_IDS, type PortalId } from './realms'
+} from './activities.js'
+import { isInsideRealm, PORTAL_IDS, type PortalId } from './realms.js'
 
 export const PROTOCOL_VERSION = 2 as const
 export const NETWORK_HZ = 15

@@ -1,4 +1,4 @@
-import type { ExpeditionActivityId } from '../../src/features/primeverse/games/primeverse-online/shared/activities'
+import type { ExpeditionActivityId } from '../../src/features/primeverse/games/primeverse-online/shared/activities.js'
 
 /**
  * Expedition lobbies.

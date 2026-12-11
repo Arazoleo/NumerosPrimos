@@ -1,7 +1,7 @@
 import {
   type PlayerAnimation,
   type Vec3,
-} from './protocol'
+} from './protocol.js'
 
 export const SNAPSHOT_BUFFER_MIN_MS = 50
 export const SNAPSHOT_BUFFER_MAX_MS = 100

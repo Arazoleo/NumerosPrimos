@@ -60,7 +60,7 @@ import {
   toLobbyView,
   type LobbyFailure,
   type LobbyRecord,
-} from './lobby'
+} from './lobby.js'
 import { createStoreFromEnvironment } from './createStore.js'
 import type { RelayEnvelope, StoredPlayer, WorldRecord } from './model.js'
 import {

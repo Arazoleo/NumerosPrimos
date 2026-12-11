@@ -73,6 +73,9 @@ Avise na Issue antes de alterar simultaneamente estes pontos:
 - arquivos grandes de engine, como `PrimeboundGame.tsx`;
 - contratos compartilhados entre frontend e servidor;
 - estilos globais e registros centrais de rotas, jogos ou progressão.
+- o visual compartilhado do Nexus em `primeverse-online/scene/toon/` (pós-processamento, curvatura e personagens), que afeta todos os jogadores do hub.
+
+No servidor (`react-app/api/` e tudo que ele importa), imports relativos levam a extensão `.js`; a Vercel executa esse código como ESM sem bundle. O teste `esmImports.test.ts` acusa quando falta.
 
 Quando duas tarefas precisarem do mesmo arquivo, combine primeiro a divisão por módulo ou a ordem dos merges.
 

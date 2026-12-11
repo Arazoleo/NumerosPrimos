@@ -10,4 +10,4 @@ export { CHARACTERS, ENERGIES, getCharacter, getEnergy } from './characterData'
 // Efeitos visuais das energias exibidos atrás do personagem na prévia
 export { EnergyAnimation } from './EnergyAnimations'
 // Arte dos personagens: corpo inteiro (prévia) e ícone (botões)
-export { CharacterFigure, CharacterIcon } from './CharacterArt'
+export { CharacterIcon } from './CharacterArt'

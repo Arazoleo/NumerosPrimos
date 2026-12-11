@@ -9,9 +9,10 @@ import { realmForPosition, type PortalId, type RealmId } from '../shared/realms'
 import type { AvatarRenderState, AvatarStateRef, CameraLook, InteractionTarget, MovementInput } from '../types'
 import { DEFAULT_APPEARANCE } from '../types'
 import { isInsideOnlineWorld, nearestInteraction, ONLINE_SPAWN, onlineLocationName, resolveOnlineCollision, VOID_LEVEL } from '../world'
+import NexusVillage from './NexusVillage'
 import OnlineAvatar from './OnlineAvatar'
-import { PrimeversePortalSources } from './PrimeverseGameWorlds'
-import PrimeverseWorld from './PrimeverseWorld'
+import { CurvedWorld } from './toon/CurvedWorld'
+import ToonPost from './toon/ToonPost'
 
 interface PrimeverseOnlineSceneProps {
   readonly client: PrimeverseOnlineClient
@@ -313,7 +314,7 @@ function PrimeWave({ active }: { readonly active: boolean }): JSX.Element | null
   return (
     <mesh ref={root} position={[0, 0.16, 0]} rotation={[-Math.PI / 2, 0, 0]}>
       <ringGeometry args={[0.8, 1.02, 72]} />
-      <meshBasicMaterial color="#fff29a" transparent opacity={0.72} depthWrite={false} side={THREE.DoubleSide} />
+      <meshBasicMaterial color="#f2c94c" transparent opacity={0.72} depthWrite={false} side={THREE.DoubleSide} />
     </mesh>
   )
 }
@@ -324,9 +325,10 @@ export default function PrimeverseOnlineScene(props: PrimeverseOnlineSceneProps)
 
   return (
     <>
-      <PrimeverseWorld
+      <CurvedWorld center={props.localAvatar} />
+      <ToonPost reducedMotion={props.reducedMotion} />
+      <NexusVillage
         quality={props.quality}
-        profile={props.profile}
         reducedMotion={props.reducedMotion}
         coreProximity={coreProximity}
         eventPhase={props.eventPhase}
@@ -335,13 +337,7 @@ export default function PrimeverseOnlineScene(props: PrimeverseOnlineSceneProps)
         serverCoreIntensity={props.serverCoreIntensity}
         serverCoreRingSpeed={props.serverCoreRingSpeed}
         discoveredSecrets={props.discoveredSecrets}
-        currentRealmId={props.currentRealmId}
-      />
-      <PrimeversePortalSources
-        quality={props.quality}
-        reducedMotion={props.reducedMotion}
         activePortalId={props.activePortalId}
-        fromRealm="nexus"
         onPortalSelect={(route) => { props.onPortalTravel(route.id) }}
       />
       <OnlineAvatar state={props.localAvatar} local reducedMotion={props.reducedMotion} />

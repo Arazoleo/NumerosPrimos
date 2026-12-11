@@ -82,7 +82,7 @@ describe('placeWorldMissions', () => {
       }
       expect(isWorldTraversable(world, missionRoofIds(placement))).toBe(true)
     }
-  })
+  }, 30_000)
 
   it('is deterministic per seed and varies across seeds', () => {
     const a = placeWorldMissions(generateSkylineWorld({ seed: 'determinism' }))

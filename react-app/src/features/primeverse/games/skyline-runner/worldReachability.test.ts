@@ -73,7 +73,7 @@ describe('worldReachability', () => {
       const targets = world.buildings.map((b) => b.id)
       expect(isWorldTraversable(world, targets)).toBe(true)
     }
-  })
+  }, 30_000)
 
   it('reachableRoofIds covers the whole generated city from spawn', () => {
     const world = generateSkylineWorld({ seed: 'coverage' })

@@ -40,9 +40,11 @@ interface OnlineAvatarProps {
   readonly state: AvatarStateRef
   readonly local?: boolean
   readonly reducedMotion?: boolean
+  /** Quando informado, a plaquinha só aparece enquanto o valor for verdadeiro (moradores). */
+  readonly nameVisible?: { readonly current: boolean }
 }
 
-export default function OnlineAvatar({ state, local = false, reducedMotion = false }: OnlineAvatarProps): JSX.Element {
+export default function OnlineAvatar({ state, local = false, reducedMotion = false, nameVisible }: OnlineAvatarProps): JSX.Element {
   const root = useRef<THREE.Group>(null)
   const body = useRef<THREE.Group>(null)
   const head = useRef<THREE.Group>(null)
@@ -255,7 +257,7 @@ export default function OnlineAvatar({ state, local = false, reducedMotion = fal
     const distance = camera.position.distanceTo(root.current.position)
     const nameOpacity = THREE.MathUtils.clamp(1 - (distance - 8) / 24, 0, local ? 0.72 : 1)
     // O próprio nome no meio da tela só atrapalha a vista: só os outros jogadores mostram plaquinha.
-    if (nameplate.current) nameplate.current.visible = !local && nameOpacity > 0.01 && arrivalAge > 0.18
+    if (nameplate.current) nameplate.current.visible = !local && nameOpacity > 0.01 && arrivalAge > 0.18 && (nameVisible?.current ?? true)
     if (nameMaterial.current) nameMaterial.current.opacity = nameOpacity
     if (nameBackdropMaterial.current) nameBackdropMaterial.current.opacity = nameOpacity * (local ? 0.78 : 0.92)
     if (presenceDot.current) {
@@ -332,6 +334,7 @@ export default function OnlineAvatar({ state, local = false, reducedMotion = fal
         appearance={appearance}
         nickname={state.current.nickname}
         initialScale={reducedMotion ? 1 : 0.001}
+        tones={state.current.tones}
       />
 
       <group ref={nameplate}>

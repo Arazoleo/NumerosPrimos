@@ -358,11 +358,15 @@ interface ToonCharacterProps {
   readonly appearance: AvatarAppearance
   readonly nickname: string
   readonly initialScale?: number
+  /** Pele e cabelo fixos (moradores do Nexus); sem isso, saem do hash do apelido. */
+  readonly tones?: { readonly skin: string; readonly hair: string }
 }
 
-export default function ToonCharacter({ rig, appearance, nickname, initialScale = 1 }: ToonCharacterProps): JSX.Element {
+export default function ToonCharacter({ rig, appearance, nickname, initialScale = 1, tones }: ToonCharacterProps): JSX.Element {
   const model = appearance.characterModel ?? 'primo'
-  const { skin, hair } = useMemo(() => toonTones(nickname), [nickname])
+  const fromName = useMemo(() => toonTones(nickname), [nickname])
+  const skin = tones?.skin ?? fromName.skin
+  const hair = tones?.hair ?? fromName.hair
   const p = usePalette(appearance, skin, hair)
   const Head = HEADS[model]
   const Body = BODIES[model]

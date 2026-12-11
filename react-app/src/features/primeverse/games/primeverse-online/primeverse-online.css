@@ -422,6 +422,28 @@
 .pvo-experience--void .pvo-void-fade { opacity: 1; }.pvo-experience--void .pvo-void-fade span { opacity: 1; }
 .pvo-touch { display: none; }
 
+/* Relógio e clima no cartão de local. */
+.pvo-location .pvo-sky { display: inline-flex; align-items: center; gap: 5px; margin-top: 7px; color: var(--pvo-ink); font: 800 12px/1 var(--pvo-font); }
+.pvo-location .pvo-sky b { display: grid; place-items: center; width: 20px; height: 20px; border: 2px solid var(--pvo-ink); border-radius: 50%; background: var(--pvo-yellow); font: 400 11px/1 var(--pvo-font); }
+
+/* Conversa com morador: balão de papel com aba azul, no rodapé central. */
+.pvo-dialogue { position: absolute; left: 50%; bottom: 96px; width: min(560px, calc(100vw - 32px)); padding: 24px 20px 14px; border: 3px solid var(--pvo-ink); border-radius: 14px 18px 15px 20px / 18px 14px 20px 15px; color: var(--pvo-ink); background: var(--pvo-paper); box-shadow: 6px 6px 0 var(--pvo-ink); transform: translateX(-50%); animation: pvo-dialogue-in .32s cubic-bezier(.2,.9,.3,1.3) both; pointer-events: auto; }
+.pvo-dialogue::after { content: ''; position: absolute; left: 46px; bottom: -15px; width: 22px; height: 22px; border-right: 3px solid var(--pvo-ink); border-bottom: 3px solid var(--pvo-ink); background: var(--pvo-paper); transform: rotate(45deg) skew(8deg, 8deg); }
+.pvo-dialogue header { position: absolute; top: -17px; left: 14px; display: flex; align-items: baseline; gap: 8px; padding: 6px 12px; border: 2px solid var(--pvo-ink); border-radius: 7px 10px 7px 10px; color: var(--pvo-paper); background: var(--pvo-cyan); box-shadow: 2px 2px 0 var(--pvo-ink); transform: rotate(-2deg); }
+.pvo-dialogue header strong { font: 400 13px/1 var(--pvo-display); letter-spacing: .03em; }
+.pvo-dialogue header small { color: #dbeeff; font: 700 italic 11px/1 var(--pvo-font); }
+.pvo-dialogue p { margin: 0; font: 600 clamp(14px, 1.25vw, 17px)/1.5 var(--pvo-font); animation: pvo-dialogue-text .35s ease both; }
+.pvo-dialogue button { display: inline-flex; align-items: center; gap: 8px; margin: 12px 0 0 auto; float: right; padding: 6px 10px; border: 2px solid var(--pvo-ink); border-radius: 8px; color: var(--pvo-ink); background: var(--pvo-yellow); box-shadow: 2px 2px 0 var(--pvo-ink); font: 800 12px/1 var(--pvo-font); }
+.pvo-dialogue button kbd { animation: pvo-bob 1.2s ease-in-out infinite; }
+.pvo-dialogue button span { color: var(--pvo-muted); font-size: 10px; }
+.pvo-dialogue button:active { transform: translate(2px, 2px); box-shadow: none; }
+@keyframes pvo-dialogue-in { from { opacity: 0; transform: translate(-50%, 14px) scale(.94) rotate(-1deg); } }
+@keyframes pvo-dialogue-text { from { opacity: 0; transform: translateY(4px); } }
+@media (max-width: 760px), (pointer: coarse) {
+  .pvo-dialogue { bottom: 172px; padding: 20px 14px 12px; }
+  .pvo-dialogue p { font-size: 14px; }
+}
+
 @keyframes pvo-spin { to { transform: rotate(360deg); } }
 @keyframes pvo-live { 50% { opacity: .35; } }
 @keyframes pvo-bob { 50% { transform: translateY(-2px); } }

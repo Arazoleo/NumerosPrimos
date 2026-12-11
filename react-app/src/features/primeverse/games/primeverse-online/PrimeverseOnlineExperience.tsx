@@ -25,6 +25,8 @@ import { EMOTE_DURATION_MS, type AvatarAppearance, type Emote } from './shared/p
 import type { AvatarRenderState, CameraLook, MovementInput } from './types'
 import { ONLINE_SPAWN } from './world'
 import { useReducedMotion } from './useReducedMotion'
+import { ATMOSPHERE } from './scene/toon/Atmosphere'
+import { moodFor, villagerById, villagerTalk } from './villagers'
 
 interface PrimeverseOnlineExperienceProps {
   readonly quality: QualityLevel
@@ -116,6 +118,37 @@ function PrimeverseOnlineExperienceConnected({
   const queueInteract = useCallback(() => {
     input.current.keys.add('InteractQueued')
   }, [])
+
+  // Conversa com um morador: E abre, E de novo avança, e a última fala fecha.
+  const [dialogue, setDialogue] = useState<{ villagerId: string; lines: readonly string[]; index: number } | null>(null)
+  const handleTalk = useCallback((villagerId: string) => {
+    setDialogue((current) => {
+      if (current?.villagerId === villagerId) {
+        const next = current.index + 1
+        return next >= current.lines.length ? null : { ...current, index: next }
+      }
+      const villager = villagerById(villagerId)
+      if (!villager) return null
+      return { villagerId, lines: villager.lines[moodFor(ATMOSPHERE.night, ATMOSPHERE.rain)], index: 0 }
+    })
+  }, [])
+  const handleTalkEnd = useCallback(() => setDialogue(null), [])
+  useEffect(() => {
+    villagerTalk.id = dialogue?.villagerId ?? null
+  }, [dialogue])
+  useEffect(() => () => { villagerTalk.id = null }, [])
+  const dialogueView = useMemo(() => {
+    if (!dialogue) return null
+    const villager = villagerById(dialogue.villagerId)
+    if (!villager) return null
+    return {
+      name: villager.name,
+      role: villager.role,
+      text: dialogue.lines[dialogue.index],
+      index: dialogue.index,
+      total: dialogue.lines.length,
+    }
+  }, [dialogue])
 
   const handleSecret = useCallback((id: string) => {
     const result = discover(id)
@@ -434,6 +467,8 @@ function PrimeverseOnlineExperienceConnected({
                 activePortalId={interaction?.id.startsWith('portal-') ? interaction.id as PortalId : null}
                 onPortalTravel={handlePortalTravel}
                 onInteractionTarget={setInteraction}
+                onTalk={handleTalk}
+                onTalkEnd={handleTalkEnd}
                 onLocation={setLocation}
                 onRealm={setRealmId}
                 onVoidState={handleVoidState}
@@ -477,6 +512,7 @@ function PrimeverseOnlineExperienceConnected({
         location={location}
         showWorldEvent={showNexusWorldEvent}
         interaction={interaction}
+        dialogue={dialogueView}
         emoteOpen={emoteOpen}
         onEmoteOpenChange={setEmoteOpen}
         onEmote={triggerEmote}

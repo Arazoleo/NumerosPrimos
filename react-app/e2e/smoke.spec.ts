@@ -57,12 +57,15 @@ test('Núcleo 257 seleciona outro operador e entra na arena', async ({ page }) =
 })
 
 test('Primeverse Online informa indisponibilidade e permite voltar', async ({ page }) => {
+  // O backoff de reconexão sozinho soma ~15 s e a cena do Nexus é pesada no
+  // render por software do CI; 30 s padrão ficava no limite no desktop.
+  test.setTimeout(60_000)
   // Close every attempted socket, including retries, without relying on a real backend.
   await page.routeWebSocket('**/api/primeverse', socket => socket.close({ code: 1013, reason: 'Backend indisponível no smoke test' }))
   await page.goto('/jogos/primeverse-online')
   await page.getByRole('textbox').fill('Explorador Smoke')
   await page.getByRole('button', { name: /^ENTRAR NO PRIMEVERSE/ }).click()
-  await expect(page.getByText('Não foi possível entrar no Primeverse.', { exact: true })).toBeVisible({ timeout: 22_000 })
+  await expect(page.getByText('Não foi possível entrar no Primeverse.', { exact: true })).toBeVisible({ timeout: 40_000 })
   await expect(page.getByRole('button', { name: 'TENTAR NOVAMENTE', exact: true })).toBeEnabled()
   await page.getByRole('button', { name: 'VOLTAR', exact: true }).click()
   await expect(page.getByRole('textbox')).toBeVisible()

@@ -1,12 +1,13 @@
 import { Billboard, Text } from '@react-three/drei'
-import { useFrame, useThree } from '@react-three/fiber'
-import { useLayoutEffect, useMemo, useRef } from 'react'
+import { useFrame } from '@react-three/fiber'
+import { useEffect, useLayoutEffect, useMemo, useRef } from 'react'
 import * as THREE from 'three'
 
 import type { QualityLevel } from '../../../graphics/useQualitySettings'
 import type { DiscoveryId } from '../discovery/discoveryProgress'
 import { PORTAL_ROUTES, REALMS, type PortalId, type PortalRoute } from '../shared/realms'
-import { PEDESTALS, SECRET_POINTS, VILLAGE_HOUSES, VILLAGE_PATHS, VILLAGE_TREES, type Vec3Tuple, type VillageHouse } from '../world'
+import { CAMPFIRE, PEDESTALS, SECRET_POINTS, VILLAGE_HOUSES, VILLAGE_PATHS, VILLAGE_TREES, type Vec3Tuple, type VillageHouse } from '../world'
+import Atmosphere, { ATMOSPHERE, useGlowTexture } from './toon/Atmosphere'
 import { Bent } from './toon/CurvedWorld'
 import { TOON, TOON_ACCENT, TOON_INK } from './toon/palette'
 
@@ -119,47 +120,9 @@ function Sign({ title, subtitle, accent, position, scale = 1 }: {
 
 /* ───────────────────────────── céu e mar ───────────────────────────── */
 
-function SkyDome(): JSX.Element {
-  const dome = useRef<THREE.Mesh>(null)
-  const { camera } = useThree()
-  const material = useMemo(() => new THREE.ShaderMaterial({
-    side: THREE.BackSide,
-    depthWrite: false,
-    fog: false,
-    uniforms: {
-      uHigh: { value: new THREE.Color(TOON.skyHigh) },
-      uMid: { value: new THREE.Color(TOON.sky) },
-      uLow: { value: new THREE.Color(TOON.skyLow) },
-    },
-    vertexShader: /* glsl */ `
-      varying vec3 vDir;
-      void main() {
-        vDir = normalize(position);
-        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-      }
-    `,
-    fragmentShader: /* glsl */ `
-      uniform vec3 uHigh; uniform vec3 uMid; uniform vec3 uLow;
-      varying vec3 vDir;
-      void main() {
-        float h = vDir.y;
-        vec3 color = mix(uLow, uMid, smoothstep(-0.05, 0.22, h));
-        color = mix(color, uHigh, smoothstep(0.35, 0.95, h));
-        gl_FragColor = vec4(color, 1.0);
-      }
-    `,
-  }), [])
-  useFrame(() => { dome.current?.position.copy(camera.position) })
-  return (
-    <mesh ref={dome} userData={{ flat: true }} renderOrder={-10} frustumCulled={false}>
-      <sphereGeometry args={[120, 24, 16]} />
-      <primitive object={material} attach="material" />
-    </mesh>
-  )
-}
-
 function Clouds({ quality, reducedMotion }: { readonly quality: QualityLevel; readonly reducedMotion: boolean }): JSX.Element {
   const group = useRef<THREE.Group>(null)
+  const layer = useRef<THREE.Group>(null)
   const clouds = useMemo(() => {
     const count = quality === 'high' ? 11 : quality === 'medium' ? 8 : 5
     return Array.from({ length: count }, (_, index) => {
@@ -174,21 +137,32 @@ function Clouds({ quality, reducedMotion }: { readonly quality: QualityLevel; re
       }
     })
   }, [quality])
+  // Um material para todas as nuvens: elas mudam de cor com a hora e ficam cinza na chuva.
+  const material = useMemo(() => new THREE.MeshLambertMaterial({ color: TOON.cloud, emissive: TOON.cloudShade, emissiveIntensity: 0.35, flatShading: true, fog: false }), [])
+  useEffect(() => () => material.dispose(), [material])
   useFrame((_, delta) => {
-    if (group.current && !reducedMotion) group.current.rotation.y += delta * 0.006
+    if (group.current && !reducedMotion) group.current.rotation.y += delta * (0.006 + ATMOSPHERE.rain * 0.02)
+    material.color.copy(ATMOSPHERE.cloudColor)
+    material.emissive.copy(ATMOSPHERE.cloudColor).multiplyScalar(0.35 + ATMOSPHERE.night * 0.1)
+    if (layer.current) {
+      // Céu fechado: as nuvens descem e incham, cobrindo mais do horizonte.
+      layer.current.position.y = -ATMOSPHERE.cloud * 6
+      layer.current.scale.setScalar(1 + ATMOSPHERE.cloud * 0.35)
+    }
   })
   return (
     <group ref={group} userData={{ flat: true }}>
-      {clouds.map((cloud, index) => (
-        <group key={index} position={[cloud.x, cloud.y, cloud.z]} scale={cloud.scale}>
-          {Array.from({ length: cloud.puffs }, (_, puff) => (
-            <mesh key={puff} position={[(puff - (cloud.puffs - 1) / 2) * 1.05, Math.sin(puff * 2.1) * 0.25, Math.cos(puff * 1.7) * 0.3]} scale={[1, 0.62, 0.8]}>
-              <icosahedronGeometry args={[0.95 - Math.abs(puff - (cloud.puffs - 1) / 2) * 0.18, 1]} />
-              <meshLambertMaterial color={TOON.cloud} emissive={TOON.cloudShade} emissiveIntensity={0.35} flatShading fog={false} />
-            </mesh>
-          ))}
-        </group>
-      ))}
+      <group ref={layer}>
+        {clouds.map((cloud, index) => (
+          <group key={index} position={[cloud.x, cloud.y, cloud.z]} scale={cloud.scale}>
+            {Array.from({ length: cloud.puffs }, (_, puff) => (
+              <mesh key={puff} material={material} position={[(puff - (cloud.puffs - 1) / 2) * 1.05, Math.sin(puff * 2.1) * 0.25, Math.cos(puff * 1.7) * 0.3]} scale={[1, 0.62, 0.8]}>
+                <icosahedronGeometry args={[0.95 - Math.abs(puff - (cloud.puffs - 1) / 2) * 0.18, 1]} />
+              </mesh>
+            ))}
+          </group>
+        ))}
+      </group>
     </group>
   )
 }
@@ -373,6 +347,20 @@ function Paths(): JSX.Element {
   )
 }
 
+// Todas as janelas da vila dividem um material: acendem amarelinhas quando escurece ou chove.
+const WINDOW_MATERIAL = new THREE.MeshLambertMaterial({ color: '#4c5a6e', emissive: '#ffbf5a', emissiveIntensity: 0 })
+const WINDOW_DARK = new THREE.Color('#4c5a6e')
+const WINDOW_LIT = new THREE.Color('#ffe2a0')
+
+function WindowGlow(): null {
+  useFrame(() => {
+    const lit = ATMOSPHERE.lights
+    WINDOW_MATERIAL.color.copy(WINDOW_DARK).lerp(WINDOW_LIT, lit)
+    WINDOW_MATERIAL.emissiveIntensity = lit * 0.95
+  })
+  return null
+}
+
 function House({ house }: { readonly house: VillageHouse }): JSX.Element {
   const roof = ROOF_COLORS[house.variant]
   const wall = WALL_COLORS[(house.variant + Math.round(house.height)) % WALL_COLORS.length]
@@ -406,7 +394,7 @@ function House({ house }: { readonly house: VillageHouse }): JSX.Element {
         <group key={side}>
           <mesh position={[side * house.width * 0.3, house.height * 0.55 + 0.2, house.depth / 2 + 0.01]}>
             <planeGeometry args={[0.68, 0.62]} />
-            <Paint color="#4c5a6e" />
+            <primitive object={WINDOW_MATERIAL} attach="material" />
           </mesh>
           <mesh position={[side * house.width * 0.3, house.height * 0.55 - 0.18, house.depth / 2 + 0.08]}>
             <boxGeometry args={[0.8, 0.1, 0.18]} />
@@ -415,14 +403,14 @@ function House({ house }: { readonly house: VillageHouse }): JSX.Element {
           {twoStories && (
             <mesh position={[side * house.width * 0.24, house.height * 0.84 + 0.2, house.depth / 2 + 0.01]}>
               <planeGeometry args={[0.55, 0.5]} />
-              <Paint color="#4c5a6e" />
+              <primitive object={WINDOW_MATERIAL} attach="material" />
             </mesh>
           )}
         </group>
       ))}
       <mesh position={[-house.width / 2 - 0.01, house.height * 0.55 + 0.2, 0]} rotation={[0, -Math.PI / 2, 0]}>
         <planeGeometry args={[0.6, 0.6]} />
-        <Paint color="#4c5a6e" />
+        <primitive object={WINDOW_MATERIAL} attach="material" />
       </mesh>
     </group>
   )
@@ -474,7 +462,7 @@ function Trees({ quality }: { readonly quality: QualityLevel }): JSX.Element {
   )
 }
 
-/** Postes ao longo dos caminhos, com luminária quente que acende de leve. */
+/** Postes ao longo dos caminhos; acendem amarelos ao entardecer e na chuva. */
 function Lamps(): JSX.Element {
   const spots = useMemo(() => VILLAGE_PATHS.flatMap((path) => {
     const dx = path.to[0] - path.from[0]
@@ -508,16 +496,169 @@ function Lamps(): JSX.Element {
       mesh.computeBoundingSphere()
     }
   }, [spots])
+  const glow = useGlowTexture()
+  const headMaterial = useMemo(() => new THREE.MeshLambertMaterial({ color: TOON.lamp, emissive: '#ffcf6b', emissiveIntensity: 0.3 }), [])
+  const pools = useRef<THREE.InstancedMesh>(null)
+  const poolMaterial = useMemo(() => new THREE.MeshBasicMaterial({
+    map: glow, color: '#ffb24d', transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending,
+  }), [glow])
+  const haloMaterial = useMemo(() => new THREE.PointsMaterial({
+    map: glow, color: '#ffd27a', size: 2.4, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending,
+  }), [glow])
+  const haloGeometry = useMemo(() => {
+    const geometry = new THREE.BufferGeometry()
+    geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(spots.flatMap(([x, z]) => [x, 2.45, z])), 3))
+    return geometry
+  }, [spots])
+  const halos = useRef<THREE.Points>(null)
+  useLayoutEffect(() => {
+    spots.forEach(([x, z], index) => {
+      DUMMY.position.set(x, 0.035, z)
+      DUMMY.rotation.set(-Math.PI / 2, 0, 0)
+      DUMMY.scale.setScalar(4.2)
+      DUMMY.updateMatrix()
+      pools.current?.setMatrixAt(index, DUMMY.matrix)
+    })
+    if (pools.current) {
+      pools.current.instanceMatrix.needsUpdate = true
+      pools.current.computeBoundingSphere()
+    }
+  }, [spots])
+  useEffect(() => () => {
+    headMaterial.dispose()
+    poolMaterial.dispose()
+    haloMaterial.dispose()
+    haloGeometry.dispose()
+  }, [headMaterial, poolMaterial, haloMaterial, haloGeometry])
+  useFrame(() => {
+    // De dia a luminária só reflete; ao anoitecer acende quente e joga uma poça de luz no chão.
+    const lit = ATMOSPHERE.lights
+    headMaterial.emissiveIntensity = 0.3 + lit * 1.9
+    poolMaterial.opacity = lit * 0.42
+    haloMaterial.opacity = lit * 0.75
+    if (pools.current) pools.current.visible = lit > 0.02
+    if (halos.current) halos.current.visible = lit > 0.02
+  })
   return (
     <group>
       <instancedMesh ref={posts} args={[undefined, undefined, spots.length]}>
         <cylinderGeometry args={[0.06, 0.09, 2.3, 6]} />
         <Paint color="#5d5a66" />
       </instancedMesh>
-      <instancedMesh ref={heads} args={[undefined, undefined, spots.length]}>
+      <instancedMesh ref={heads} args={[undefined, undefined, spots.length]} material={headMaterial}>
         <boxGeometry args={[0.34, 0.42, 0.34]} />
-        <Paint color={TOON.lamp} emissive={TOON.lamp} emissiveIntensity={0.55} />
       </instancedMesh>
+      <instancedMesh ref={pools} args={[undefined, undefined, spots.length]} material={poolMaterial} renderOrder={2}>
+        <planeGeometry args={[1, 1]} />
+      </instancedMesh>
+      <points ref={halos} geometry={haloGeometry} material={haloMaterial} renderOrder={3} />
+    </group>
+  )
+}
+
+/**
+ * Fogueira da vila: pedras, lenha e bancos de tronco ficam sempre ali; o fogo
+ * acende ao entardecer, estala com uma luz quente que tremula e solta brasas.
+ * Na chuva ela continua acesa (é fogueira de desenho animado).
+ */
+function Campfire({ reducedMotion }: { readonly reducedMotion: boolean }): JSX.Element {
+  const flame = useRef<THREE.Group>(null)
+  const light = useRef<THREE.PointLight>(null)
+  const embers = useRef<THREE.Points>(null)
+  const glow = useGlowTexture()
+  const EMBERS = 16
+  const emberGeometry = useMemo(() => {
+    const geometry = new THREE.BufferGeometry()
+    geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(EMBERS * 3), 3))
+    return geometry
+  }, [])
+  const emberMaterial = useMemo(() => new THREE.PointsMaterial({
+    map: glow, color: '#ffb347', size: 0.32, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+  }), [glow])
+  const flameMaterials = useMemo(() => [
+    new THREE.MeshBasicMaterial({ color: '#ff7a2f' }),
+    new THREE.MeshBasicMaterial({ color: '#ffb33d' }),
+    new THREE.MeshBasicMaterial({ color: '#fff0a6' }),
+  ], [])
+  useEffect(() => () => {
+    emberGeometry.dispose()
+    emberMaterial.dispose()
+    flameMaterials.forEach((material) => material.dispose())
+  }, [emberGeometry, emberMaterial, flameMaterials])
+
+  const stones = useMemo(() => Array.from({ length: 10 }, (_, index) => {
+    const angle = (index / 10) * Math.PI * 2
+    return { x: Math.cos(angle) * 0.86, z: Math.sin(angle) * 0.86, s: 0.2 + (index % 3) * 0.04, r: index * 1.7 }
+  }), [])
+  // Bancos de tronco atrás dos lugares dos moradores, deixando livre o lado de quem chega.
+  const benches = useMemo(() => [0.2, 0.55, 1.35, 1.7].map((turn) => turn * Math.PI), [])
+
+  useFrame(({ clock }) => {
+    const amount = Math.min(1, ATMOSPHERE.lights * 1.15)
+    const time = clock.elapsedTime
+    const flicker = reducedMotion ? 1 : 0.86 + Math.sin(time * 13.1) * 0.07 + Math.sin(time * 7.3 + 1.2) * 0.07
+    if (flame.current) {
+      flame.current.visible = amount > 0.03
+      flame.current.scale.set(amount * (0.95 + (flicker - 1) * 0.5), amount * flicker, amount * (0.95 + (flicker - 1) * 0.5))
+      flame.current.children.forEach((child, index) => {
+        child.rotation.y = reducedMotion ? 0 : time * (0.8 + index * 0.5) * (index % 2 ? -1 : 1)
+      })
+    }
+    if (light.current) light.current.intensity = amount * 7 * flicker
+    if (embers.current) {
+      embers.current.visible = amount > 0.05
+      emberMaterial.opacity = amount
+      const attribute = emberGeometry.getAttribute('position') as THREE.BufferAttribute
+      for (let index = 0; index < EMBERS; index += 1) {
+        const life = reducedMotion ? 0.5 : ((time * 0.45 + index / EMBERS) % 1)
+        const angle = index * 2.4 + time * 0.3
+        attribute.setXYZ(index, Math.cos(angle) * 0.25 * (1 + life), 0.4 + life * 2.6, Math.sin(angle) * 0.25 * (1 + life))
+      }
+      attribute.needsUpdate = true
+    }
+  })
+
+  return (
+    <group position={[CAMPFIRE.x, 0, CAMPFIRE.z]}>
+      <mesh position={[0, 0.01, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+        <ringGeometry args={[0, CAMPFIRE.clearing, 40, 4]} />
+        <Paint color={TOON.sand} />
+      </mesh>
+      <mesh position={[0, 0.02, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+        <ringGeometry args={[0, 0.78, 20]} />
+        <Paint color="#4a3b36" />
+      </mesh>
+      {stones.map((stone, index) => (
+        <mesh key={index} position={[stone.x, stone.s * 0.6, stone.z]} rotation={[stone.r, stone.r * 0.7, 0]} scale={stone.s}>
+          <dodecahedronGeometry args={[1, 0]} />
+          <Paint color={index % 2 ? TOON.stone : TOON.stoneDark} flat />
+        </mesh>
+      ))}
+      {[0, 1, 2].map((index) => (
+        <mesh key={index} position={[0, 0.32, 0]} rotation={[0.55, (index / 3) * Math.PI * 2, 0]}>
+          <cylinderGeometry args={[0.08, 0.1, 1.05, 6]} />
+          <Paint color={TOON.woodDark} />
+        </mesh>
+      ))}
+      {benches.map((angle, index) => (
+        <mesh key={index} position={[Math.cos(angle) * 3.05, 0.22, Math.sin(angle) * 3.05]} rotation={[0, Math.PI / 2 - angle, Math.PI / 2]}>
+          <cylinderGeometry args={[0.22, 0.22, 1.5, 8]} />
+          <Paint color={TOON.wood} />
+        </mesh>
+      ))}
+      <group ref={flame} position={[0, 0.3, 0]}>
+        <mesh material={flameMaterials[0]} position={[0, 0.42, 0]}>
+          <coneGeometry args={[0.46, 1.1, 7]} />
+        </mesh>
+        <mesh material={flameMaterials[1]} position={[0.05, 0.4, 0.04]}>
+          <coneGeometry args={[0.32, 0.86, 6]} />
+        </mesh>
+        <mesh material={flameMaterials[2]} position={[-0.02, 0.3, -0.02]}>
+          <coneGeometry args={[0.17, 0.52, 5]} />
+        </mesh>
+      </group>
+      <pointLight ref={light} position={[0, 1.2, 0]} color="#ffa64d" intensity={0} distance={15} decay={1.4} />
+      <points ref={embers} geometry={emberGeometry} material={emberMaterial} renderOrder={3} />
     </group>
   )
 }
@@ -1135,17 +1276,6 @@ function VillageGates({ activePortalId, reducedMotion, onSelect }: {
 
 /* ───────────────────────────── cena ───────────────────────────── */
 
-function Lights(): JSX.Element {
-  return (
-    <>
-      <hemisphereLight args={['#fff4dc', '#7fb7a6', 1.15]} />
-      <ambientLight intensity={0.28} color="#ffffff" />
-      <directionalLight position={[18, 34, 12]} intensity={1.9} color="#fff1d6" />
-      <directionalLight position={[-20, 12, -18]} intensity={0.35} color="#bfe6ff" />
-    </>
-  )
-}
-
 export default function NexusVillage({
   quality,
   reducedMotion,
@@ -1161,10 +1291,8 @@ export default function NexusVillage({
 }: NexusVillageProps): JSX.Element {
   return (
     <>
-      <color attach="background" args={[TOON.sky]} />
-      <fog attach="fog" args={[TOON.fog, quality === 'low' ? 34 : 46, quality === 'low' ? 90 : 128]} />
-      <Lights />
-      <SkyDome />
+      <Atmosphere quality={quality} reducedMotion={reducedMotion} />
+      <WindowGlow />
       <Clouds quality={quality} reducedMotion={reducedMotion} />
       <Sea quality={quality} reducedMotion={reducedMotion} />
       <Island />
@@ -1172,6 +1300,7 @@ export default function NexusVillage({
       {VILLAGE_HOUSES.map((house, index) => <House key={index} house={house} />)}
       <Trees quality={quality} />
       <Lamps />
+      <Campfire reducedMotion={reducedMotion} />
       <Flowers quality={quality} />
       <Birds reducedMotion={reducedMotion} />
 

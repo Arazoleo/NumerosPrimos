@@ -72,21 +72,49 @@ Primeverse Online é um hub social 3D para até 20 exploradores por sala. O nave
 
 Na entrada, o jogador personaliza seu explorador escolhendo:
 
-1. **Modelo de personagem** — quatro exploradores baseados em temas matemáticos:
-   - **Primo** (azul): O Explorador — conceitos de números primos
-   - **Cipher** (roxo): A Decifradora — códigos e padrões
-   - **Nexo** (verde): O Caçador de Primos — sequências numéricas
-   - **Crypton** (dourado): O Guardião da Chave — criptografia e proteção
+1. **Explorador** — quatro personagens com tema matemático, cada um com silhueta e roupa próprias:
+   - **Primo** — O Explorador: astronauta com capuz de traje, aro, antena com a gema de energia e mochila de oxigênio.
+   - **Cipher** — A Decifradora: cabelo chanel com coques, óculos redondos, casaco e cachecol.
+   - **Nexo** — O Caçador de Padrões: ninja com capuz, máscara, faixa na testa com pontas ao vento e faixa na cintura.
+   - **Crypton** — O Guardião: elmo com penacho, ombreiras, capa e brasão com fechadura no peito.
 
-2. **Tipo de energia** — quatro energias com poderes educativos:
-   - **Anel dos Primos** (ciano): Escudo Primo — anéis orbitando com números primos 2, 3, 5, 7, 11
-   - **Matriz Criptográfica** (roxo): Decifra-Pista — grid de pixels que revela padrões
-   - **Rede de Fatores** (verde): Visão dos Fatores — rede geométrica mostrando decomposição
-   - **Cifra Dourada** (dourado): Chave Secreta — anéis que se encaixam como fechadura
+2. **Energia** — quatro energias com poderes educativos:
+   - **Anel dos Primos**: Escudo Primo — anéis orbitando com os primos 2, 3, 5, 7, 11
+   - **Matriz Criptográfica**: Decifra-Pista — grade de pixels que revela padrões
+   - **Rede de Fatores**: Visão dos Fatores — rede geométrica mostrando a decomposição
+   - **Cifra Dourada**: Chave Secreta — anéis que se encaixam como fechadura
 
-3. **Cores personalizadas** — seis opções de cor para corpo e energia, escolhidas separadamente
+3. **Cores** — cinco opções para o traje e cinco para o brilho da energia, escolhidas separadamente.
 
-Cada energia possui uma animação visual única que pode ser testada antes de entrar. Os poderes são apresentados de forma educativa, explicando seus conceitos matemáticos em linguagem acessível para o público infantil. A personalização preserva a estrutura visual da landing page, estendendo apenas o card de entrada no canto direito.
+A prévia do cartão de entrada mostra o próprio boneco 3D do jogo (`scene/CharacterPreview.tsx`) numa ilhota, girando devagar; **Testar energia** dispara a animação da energia e faz o personagem pular. Os botões de escolha usam retratos desenhados (`customization/CharacterArt.tsx`) que reproduzem a cabeça de cada modelo.
+
+No mundo, o modelo escolhido aparece para todos os jogadores da sala. Tom de pele e cor de cabelo são derivados do apelido (`toonTones` em `scene/toon/ToonCharacter.tsx`), então cada pessoa tem um visual estável em todas as telas sem precisar de mais campos no protocolo. Os personagens piscam, balançam os acessórios ao andar, fecham os olhos de alegria nos emotes e, no caso do Crypton, têm capa ao vento.
+
+### Visual do Nexus
+
+O Nexus usa uma direção de arte de desenho à mão: céu turquesa, papel creme e contorno de nanquim. As peças ficam em `src/features/primeverse/games/primeverse-online/scene/`:
+
+| Arquivo | Papel |
+| --- | --- |
+| `toon/ToonPost.tsx` | passada única de pós-processamento: contorno por profundidade e cor com leve tremido de traço, luz em faixas (cel shading) e grão de papel |
+| `toon/CurvedWorld.tsx` + `toon/curveShader.ts` | curva o mundo em volta do jogador local no vertex shader, como um planetinha; a lógica do jogo continua plana. `<Bent>` acompanha a curva para textos e billboards |
+| `toon/palette.ts` | paleta compartilhada (céu, mar, grama, papel, nanquim, cores de cada marco) |
+| `toon/ToonCharacter.tsx` | os quatro exploradores sobre um esqueleto comum, animado por `OnlineAvatar.tsx` |
+| `NexusVillage.tsx` | ilha com vila (casas, árvores, postes, flores), caminhos, mar com barcos, píer, nuvens, pássaros, marcos e portões das expedições |
+
+A curvatura é aplicada vértice a vértice. Pisos grandes precisam ser malhas subdivididas (`ringGeometry` com raio interno 0, ou `planeGeometry` com segmentos no comprimento); um `circleGeometry` não tem vértices no miolo e faria o chão afundar em linha reta, deixando casas e árvores flutuando.
+
+Casas, árvores e caminhos são gerados de forma determinística em `world.ts` (`VILLAGE_HOUSES`, `VILLAGE_TREES`, `VILLAGE_PATHS`). Casas e árvores entram em `CIRCLE_COLLIDERS`, e um teste garante que nenhuma árvore nasce em caminho e que a saída do spawn continua livre. A interface (HUD, lobby, carregamento e painéis) segue o mesmo estilo de papel, com as fontes Shantell Sans e Bungee.
+
+### Dia, noite, clima e moradores
+
+O Nexus tem relógio próprio: um dia inteiro dura 12 minutos e o clima (sol, nublado ou chuva) muda a cada 4 minutos, com transição suave. Tudo é calculado a partir do horário do aparelho (`atmosphere.ts`), então todos os jogadores da sala veem a mesma hora e o mesmo céu sem passar pelo servidor. O HUD mostra a hora e o clima no cartão de local.
+
+- **Céu e luz** (`scene/toon/Atmosphere.tsx`): gradiente, sol e lua crescente, estrelas que piscam, névoa e luzes mudam com a hora; nuvens descem e ficam cinza no tempo fechado; chuva cai em volta da câmera.
+- **Vila à noite:** postes acendem amarelos com halo e poça de luz no chão, janelas das casas acendem, vagalumes aparecem perto das árvores e a fogueira ao lado da praça (`CAMPFIRE` em `world.ts`) acende ao entardecer, com chamas, brasas e luz que tremula. Na chuva, postes e janelas também acendem.
+- **Moradores** (`villagers.ts` + `scene/Villagers.tsx`): Vó Fibonacci (padeira), Pescador Pi, Lia Crivo (jardineira), Guarda Módulo (carteiro) e Astrônoma Vega passeiam pelos caminhos, acenam para quem passa perto, abrem guarda-chuva na chuva e se reúnem em volta da fogueira à noite. Pressione `E` perto de um deles para conversar; as falas trazem curiosidades de matemática e mudam conforme é dia, noite ou chuva. A simulação dos moradores é local a cada navegador.
+
+Para testar uma hora ou clima específico, acrescente à URL `?hora=22` (de 0 a 24) e/ou `?clima=chuva` (`sol`, `nublado`, `chuva`). Os testes garantem que o relógio é determinístico, que as cores não dão saltos ao longo do dia e que nenhuma rota de morador atravessa casa, árvore ou marco.
 
 ### Nexus e expedições da sala
 
@@ -163,8 +191,11 @@ O frontend continua usando `/api/primeverse`, que o Vite encaminha ao backend lo
 2. Vincule uma integração Redis do Marketplace que forneça `REDIS_URL` (`vercel integration add upstash` e `vercel env pull` também são suportados pelo fluxo oficial atual).
 3. Mantenha **Automatically expose System Environment Variables** habilitado para o namespace automático. Se isso não for possível, defina um `PRIMEVERSE_REDIS_PREFIX` diferente em Production, Preview e Development.
 4. Defina `PRIMEVERSE_ALLOWED_ORIGINS` com a origin completa de produção e, se usados, os endereços completos de Preview.
-5. Faça o deploy normalmente. `vercel.json` habilita Fluid Compute, reserva até 300 s para `api/primeverse.ts`, mapeia `/health` e mantém o fallback da SPA. As Vercel Functions em `/api/*` têm precedência de filesystem sobre esse fallback.
-6. Teste o deployment com dois dispositivos, não apenas duas abas.
+5. Mantenha a extensão `.js` em todo import relativo alcançável a partir de `api/`: as Functions rodam como ESM sem bundle e quebram com `ERR_MODULE_NOT_FOUND` sem ela. O teste `server/primeverse-online/esmImports.test.ts` verifica isso.
+6. Faça o deploy normalmente. `vercel.json` habilita Fluid Compute, reserva até 300 s para `api/primeverse.ts`, mapeia `/health` e mantém o fallback da SPA. As Vercel Functions em `/api/*` têm precedência de filesystem sobre esse fallback.
+7. Teste o deployment com dois dispositivos, não apenas duas abas.
+
+O deploy atual (projeto `numeros-primos` da Vercel, Redis Upstash, domínios e variáveis em vigor) está descrito em [`docs/ENVIRONMENTS.md`](../docs/ENVIRONMENTS.md).
 
 `VITE_PRIMEVERSE_WS_URL` só é necessária se o socket for publicado em outro domínio; no deploy único, a URL é derivada do mesmo origin.
 
@@ -187,4 +218,4 @@ npm run typecheck
 npm run build
 ```
 
-Os testes cobrem o protocolo, nickname e mensagens externas, limites de movimento por atividade, capacidade de rooms, emotes, energia do Prime Core, votação cooperativa, topologia do Nexus, runs compartilhadas, entrada por convite, isolamento entre atividades, regras da Fenda, combate/fatoração do Cerco, Crivo, bateria, colisão e percepção dos perseguidores. Também cobrem o PvP autoritativo do Núcleo 257 — equipes, casts idempotentes, dano, cooldowns, ultimate, respawn e isolamento entre runs — além de interpolação, reconexão com rotação de token, relay entre runtimes, recuperação após lacuna de Pub/Sub e isolamento de namespaces Redis.
+Os testes cobrem o protocolo, nickname e mensagens externas, a vila caminhável do Nexus e a posição dos portais, limites de movimento por atividade, capacidade de rooms, emotes, energia do Prime Core, votação cooperativa, topologia do Nexus, runs compartilhadas, entrada por convite, isolamento entre atividades, regras da Fenda, combate/fatoração do Cerco, Crivo, bateria, colisão e percepção dos perseguidores. Também cobrem o PvP autoritativo do Núcleo 257 — equipes, casts idempotentes, dano, cooldowns, ultimate, respawn e isolamento entre runs — além de interpolação, reconexão com rotação de token, relay entre runtimes, recuperação após lacuna de Pub/Sub e isolamento de namespaces Redis.

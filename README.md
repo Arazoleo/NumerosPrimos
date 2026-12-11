@@ -2,6 +2,17 @@
 
 Este README contém somente as instruções para executar o projeto localmente e o fluxo usado para contribuir.
 
+## Onde está no ar
+
+| Ambiente | Endereço | Origem |
+| --- | --- | --- |
+| Produção | https://numerosprimosecriptografia.com.br (`www` redireciona para o domínio sem `www`) | branch `main` |
+| Produção (alias Vercel) | https://numeros-primos-eta.vercel.app | branch `main` |
+| Preview integrado | URL de branch `develop` do projeto `numeros-primos` na Vercel | branch `develop` |
+| Preview de PR | link publicado pela Vercel em cada Pull Request | branch do PR |
+
+O multiplayer de produção responde em `/api/primeverse` (WebSocket) e o diagnóstico em `/health`, que deve retornar `"status": "ok"` com `"storage": "redis"`. Detalhes de deploy, domínio e variáveis estão em [docs/ENVIRONMENTS.md](docs/ENVIRONMENTS.md).
+
 ## Rodar localmente
 
 ### Requisitos

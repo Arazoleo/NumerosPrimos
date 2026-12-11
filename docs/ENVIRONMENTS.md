@@ -51,34 +51,67 @@ O GitHub só interpreta `Closes #123` automaticamente em Pull Requests destinado
 
 ## Configuração na Vercel
 
-1. Confirme **Root Directory: `react-app`** nas configurações do projeto.
-2. Configure Node.js `22.x`, a mesma major usada pela CI.
-3. Em **Settings → Environments → Production → Branch Tracking**, confirme `main` como Production Branch.
-4. Faça o primeiro push de `develop`. A Vercel criará um Preview e uma URL de branch que sempre aponta para o deploy mais recente de `develop`.
-5. Para um endereço amigável, adicione um domínio como `preview.seudominio.com` em **Settings → Domains**, conecte-o ao ambiente **Preview** e informe a Git Branch `develop`.
-6. Mantenha os previews das demais branches para revisar PRs individualmente; apenas o endereço ligado a `develop` é o ambiente integrado da equipe.
-7. Depois do primeiro deploy, exija o check **Vercel – numeros-primos** nos rulesets.
+Projeto atual: **`numeros-primos`**, no time **arazoleos-projects** da Vercel, conectado ao repositório `Arazoleo/NumerosPrimos`. O projeto antigo (`leos-projects`) foi desativado pela Vercel (`DEPLOYMENT_DISABLED`) e não recebe mais deploys; não o use como referência.
 
-Não é necessário criar um workflow de deploy duplicado: com o repositório conectado, a integração Git da Vercel publica pushes e Pull Requests automaticamente.
+Configuração em vigor:
 
-### Domínio canônico
+| Item | Valor |
+| --- | --- |
+| Root Directory | `react-app` |
+| Framework | Vite |
+| Node.js | `22.x`, a mesma major usada pela CI |
+| Production Branch | `main` |
+| Fluid Compute | habilitado (`vercel.json`), com até 300 s para `api/primeverse.ts` |
 
-Atualmente `numeros-primos-theta.vercel.app` e `numeros-primos-khaki.vercel.app` respondem com o mesmo site, mas o campo **About** do GitHub ainda aponta para o segundo. Adote `numeros-primos-theta.vercel.app` como canônico, atualize o campo do GitHub e mantenha o outro apenas como alias, para a equipe não compartilhar dois endereços de Produção.
+Com o repositório conectado, a integração Git da Vercel publica sozinha: todo push em `main` vira deploy de Produção, `develop` ganha uma URL de branch estável e cada PR recebe um Preview próprio. Não é necessário workflow de deploy duplicado.
+
+Para um endereço amigável de Preview, adicione um domínio como `preview.seudominio.com` em **Settings → Domains**, conecte-o ao ambiente **Preview** e informe a Git Branch `develop`. Depois de inclui-lo, acrescente-o também em `PRIMEVERSE_ALLOWED_ORIGINS` do Preview.
+
+### Domínios de Produção
+
+| Domínio | Papel |
+| --- | --- |
+| `numerosprimosecriptografia.com.br` | canônico, registrado no Registro.br |
+| `www.numerosprimosecriptografia.com.br` | redireciona (308) para o canônico |
+| `numeros-primos-eta.vercel.app` | alias da Vercel, útil enquanto o DNS propaga |
+
+Os dois domínios próprios já estão adicionados e verificados no projeto. O DNS fica no Registro.br, no modo avançado da zona:
+
+| Tipo | Nome | Valor |
+| --- | --- | --- |
+| `A` | *(vazio — domínio raiz)* | `216.198.79.1` |
+| `CNAME` | `www` | `cname.vercel-dns.com` |
+
+O painel do Registro.br não aceita `@` como nome; deixe o campo vazio para o domínio raiz. A Vercel emite o certificado HTTPS sozinha depois que os registros propagam. Para conferir:
+
+```bash
+dig +short A numerosprimosecriptografia.com.br
+curl -sI https://www.numerosprimosecriptografia.com.br | head -3
+curl -s https://numerosprimosecriptografia.com.br/health
+```
+
+Os endereços `numeros-primos-theta.vercel.app` e `numeros-primos-khaki.vercel.app`, citados em versões antigas deste guia, pertenciam ao projeto desativado. Atualize qualquer link que ainda aponte para eles, inclusive o campo **About** do GitHub.
 
 ## Variáveis e isolamento de dados
 
-Configure valores separados por ambiente no painel da Vercel:
+O Redis de Produção é o Upstash **`numeros-primos-redis`** (plano gratuito, região `gru1`, São Paulo), instalado pela integração do Marketplace da Vercel. A integração injeta `REDIS_URL` e as variáveis `KV_*` no projeto; ninguém precisa copiar a URL à mão.
 
 | Variável | Preview `develop` | Produção `main` |
 | --- | --- | --- |
-| `REDIS_URL` | banco de Preview; obrigatório para o multiplayer | banco de Produção |
-| `PRIMEVERSE_REDIS_PREFIX` | `primeverse:preview:develop` | `primeverse:production` |
-| `PRIMEVERSE_ALLOWED_ORIGINS` | domínio estável de Preview | domínio de Produção |
+| `REDIS_URL` | fornecida pela integração; obrigatória para o multiplayer | fornecida pela integração |
+| `PRIMEVERSE_REDIS_PREFIX` | opcional — o padrão deriva projeto/ambiente/branch | opcional — idem |
+| `PRIMEVERSE_ALLOWED_ORIGINS` | domínio estável de Preview, se houver | `https://numerosprimosecriptografia.com.br,https://www.numerosprimosecriptografia.com.br,https://numeros-primos-eta.vercel.app` |
 | `VITE_PRIMEVERSE_WS_URL` | vazio quando usa o mesmo domínio | vazio quando usa o mesmo domínio |
 
-O servidor já deriva namespaces distintos usando as variáveis de sistema da Vercel, mas um prefixo explícito — e, idealmente, um Redis separado — reduz o risco de jogadores e dados de teste aparecerem em Produção.
+Ao adicionar um domínio novo de Produção, inclua a origin completa em `PRIMEVERSE_ALLOWED_ORIGINS` e faça um redeploy; sem isso o servidor recusa o WebSocket vindo desse endereço.
 
-Secrets de Preview e Produção devem ser cadastrados separadamente. Nunca copie valores para `.env.example`, documentação, logs ou screenshots. Qualquer credencial já exposta precisa ser revogada antes do primeiro deploy da equipe.
+O servidor já deriva namespaces distintos usando as variáveis de sistema da Vercel (mantenha **Automatically expose System Environment Variables** habilitado), então Preview e Produção não se misturam mesmo usando o mesmo banco. Um prefixo explícito — e, idealmente, um Redis separado para Preview — reduz ainda mais o risco.
+
+Secrets de Preview e Produção são cadastrados separadamente. Nunca copie valores para `.env.example`, documentação, logs ou screenshots. Qualquer credencial exposta precisa ser revogada.
+
+### Funções em ESM puro
+
+Os arquivos de `react-app/api/` rodam na Vercel como ESM sem bundle. Por isso **todo import relativo alcançável a partir de `api/` precisa da extensão `.js`** (`import { x } from './rooms.js'`), mesmo apontando para um `.ts`. Sem ela, a Function quebra em produção com `ERR_MODULE_NOT_FOUND` e o `/health` responde 500, embora tudo funcione no `npm run dev`. O teste `server/primeverse-online/esmImports.test.ts` percorre esse grafo de imports e falha se faltar alguma extensão.
 
 ## Processo de release
 
@@ -86,19 +119,5 @@ Secrets de Preview e Produção devem ser cadastrados separadamente. Nunca copie
 2. Rode lint, typecheck, testes e build.
 3. Valide login/entrada, duas sessões multiplayer, rotas principais e celular no domínio de Preview.
 4. Abra `develop → main`, use merge commit e inclua `Closes #...` para as Issues da release.
-5. Confirme o deploy de Produção e o endpoint `/health`.
+5. Confirme o deploy de Produção e o endpoint `/health` (`"status": "ok"` e `"storage": "redis"`); entre no Primeverse Online com dois dispositivos e confira que um vê o outro.
 6. Se houver regressão, reverta o PR na `main` ou use o rollback da Vercel; depois sincronize a correção com `develop`.
-
-## Primeira publicação de `develop`
-
-O workspace atual já está na branch local `develop`, mas ainda não existe uma branch remota. Depois de revisar e versionar a baseline intencional:
-
-```bash
-git add <arquivos revisados>
-git commit -m "chore: cria baseline colaborativa"
-git push -u origin develop
-```
-
-Não use `git add .` antes de revisar os arquivos não rastreados e não publique nenhum `.env`.
-
-O `/health` da Produção atual ainda responde `404` porque `vercel.json`, `api/` e o backend novo não existem na `main` remota. Ele só deve virar gate obrigatório depois que a baseline for revisada e publicada.

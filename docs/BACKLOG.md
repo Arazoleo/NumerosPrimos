@@ -2,6 +2,8 @@
 
 Este arquivo é a fila inicial para criar Issues no GitHub Project. Os códigos abaixo são identificadores de planejamento, não números de Issue. Depois de criar cada Issue, substitua referências ao código pelo número gerado pelo GitHub.
 
+> **Situação em 11/12/2026:** a maior parte deste plano já virou Issues (#28–#48) e o estado de cada tarefa passou a viver no Board e nas Issues, que são a fonte de verdade. A baseline do aplicativo está versionada, a Produção roda no projeto `numeros-primos` da Vercel com Redis (Upstash) e o domínio `numerosprimosecriptografia.com.br`, e o workflow **Smoke E2E** está ativo na CI. Mantenha este arquivo como registro do planejamento inicial; tarefas novas entram direto como Issue.
+
 ## Ordem de entrada no board
 
 | Código | Horizonte | Prioridade | Tamanho | Área | Título |

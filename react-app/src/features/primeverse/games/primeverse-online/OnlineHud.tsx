@@ -6,6 +6,7 @@ import GameSettings from '../../ui/GameSettings'
 import { EMOTE_GLYPHS, type Emote, type WorldState } from './shared/protocol'
 import { countConnectedPlayers, PRIMEVERSE_RECONNECT_ATTEMPTS, type OnlineClientSnapshot } from './network/PrimeverseOnlineClient'
 import type { InteractionTarget } from './types'
+import { describeSky, formatClock, hourAt, urlAtmosphereOverrides, weatherAt } from './atmosphere'
 
 interface OnlineHudProps {
   readonly network: OnlineClientSnapshot
@@ -15,6 +16,7 @@ interface OnlineHudProps {
   readonly location: string
   readonly showWorldEvent?: boolean
   readonly interaction: InteractionTarget | null
+  readonly dialogue?: { readonly name: string; readonly role: string; readonly text: string; readonly index: number; readonly total: number } | null
   readonly emoteOpen: boolean
   readonly onEmoteOpenChange: (open: boolean) => void
   readonly onEmote: (emote: Emote) => void
@@ -38,14 +40,31 @@ const STATUS_LABELS = {
 
 const EMOTES = Object.keys(EMOTE_GLYPHS) as Emote[]
 
+/** Hora e clima do Nexus para o HUD, atualizados a cada segundo. */
+function useWorldSky(): { clock: string; icon: string; label: string } {
+  const read = () => {
+    const now = Date.now()
+    const overrides = urlAtmosphereOverrides()
+    const hour = hourAt(now, overrides)
+    return { clock: formatClock(hour), ...describeSky(hour, weatherAt(now, overrides).kind) }
+  }
+  const [sky, setSky] = useState(read)
+  useEffect(() => {
+    const timer = window.setInterval(() => setSky(read()), 1_000)
+    return () => window.clearInterval(timer)
+  }, [])
+  return sky
+}
+
 function formatCountdown(endAt: number | null, now: number): string {
   if (!endAt) return '--'
   return `${Math.max(0, Math.ceil((endAt - now) / 1_000))}s`
 }
 
-export default function OnlineHud({ network, world, quality, onQualityChange, location, showWorldEvent = true, interaction, emoteOpen, onEmoteOpenChange, onEmote, onInteract, onJump, onSprintChange, debug, fps, toast, onLeave }: OnlineHudProps): JSX.Element {
+export default function OnlineHud({ network, world, quality, onQualityChange, location, showWorldEvent = true, interaction, dialogue = null, emoteOpen, onEmoteOpenChange, onEmote, onInteract, onJump, onSprintChange, debug, fps, toast, onLeave }: OnlineHudProps): JSX.Element {
   const [now, setNow] = useState(Date.now())
   const sequence = world?.sequence
+  const sky = useWorldSky()
 
   useEffect(() => {
     if (!sequence?.phaseEndsAt) return undefined
@@ -93,10 +112,21 @@ export default function OnlineHud({ network, world, quality, onQualityChange, lo
       <aside className="pvo-location" aria-live="polite">
         <small>SETOR ATUAL</small>
         <strong>{location}</strong>
-        <span><i /> coordenadas compartilhadas</span>
+        <span className="pvo-sky"><b aria-hidden="true">{sky.icon}</b> {sky.clock} · {sky.label}</span>
       </aside>
 
-      {interaction && (
+      {dialogue && (
+        <section className="pvo-dialogue" aria-live="polite" aria-label={`Conversa com ${dialogue.name}`}>
+          <header><strong>{dialogue.name}</strong><small>{dialogue.role}</small></header>
+          <p key={dialogue.text}>{dialogue.text}</p>
+          <button type="button" onClick={onInteract}>
+            <kbd>E</kbd> {dialogue.index + 1 < dialogue.total ? 'continuar' : 'tchau!'}
+            <span aria-hidden="true">{dialogue.index + 1}/{dialogue.total}</span>
+          </button>
+        </section>
+      )}
+
+      {interaction && !dialogue && (
         <button type="button" className="pvo-interact" onClick={onInteract}>
           <kbd>E</kbd><span><small>INTERAGIR</small>{interaction.label}</span>
         </button>

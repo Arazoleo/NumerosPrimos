@@ -12,7 +12,7 @@ import {
   type Vec3,
   type WorldEvent,
   type WorldState,
-} from './protocol'
+} from './protocol.js'
 
 export const PRIME_CORE_POSITION: Vec3 = Object.freeze({ x: 0, y: 2.5, z: 0 })
 export const PRIME_CORE_PROXIMITY_RADIUS = 11

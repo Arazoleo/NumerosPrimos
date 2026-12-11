@@ -1,4 +1,4 @@
-import type { Vec3 } from './types'
+import type { Vec3 } from './types.js'
 
 export const ARENA_RADIUS = 27.5
 export const PLAYER_HEIGHT = 1.72

@@ -6,8 +6,8 @@ import {
   type EuclidSiegeProgressInput,
 } from './progressionAdapter'
 
-const updateBestScore = vi.fn<[string, number], boolean>()
-const awardXp = vi.fn<[number], void>()
+const updateBestScore = vi.fn<(gameId: string, score: number) => boolean>()
+const awardXp = vi.fn<(amount: number) => void>()
 
 vi.mock('../../../../progression/progressionStore', () => ({
   useProgressionStore: {

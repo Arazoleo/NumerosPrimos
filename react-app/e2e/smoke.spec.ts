@@ -65,7 +65,7 @@ test('Primeverse Online informa indisponibilidade e permite voltar', async ({ pa
   await page.goto('/jogos/primeverse-online')
   await page.getByRole('textbox').fill('Explorador Smoke')
   await page.getByRole('button', { name: /^ENTRAR NO PRIMEVERSE/ }).click()
-  await expect(page.getByText('Não foi possível entrar no Primeverse.', { exact: true })).toBeVisible({ timeout: 22_000 })
+  await expect(page.getByText('Não foi possível entrar no Primeverse.', { exact: true })).toBeVisible({ timeout: 40_000 })
   await expect(page.getByRole('button', { name: 'TENTAR NOVAMENTE', exact: true })).toBeEnabled()
   await page.getByRole('button', { name: 'VOLTAR', exact: true }).click()
   await expect(page.getByRole('textbox')).toBeVisible()

@@ -24,6 +24,7 @@ import { type PortalId, type RealmId } from './shared/realms'
 import { EMOTE_DURATION_MS, type AvatarAppearance, type Emote } from './shared/protocol'
 import type { AvatarRenderState, CameraLook, MovementInput } from './types'
 import { ONLINE_SPAWN } from './world'
+import { useReducedMotion } from './useReducedMotion'
 
 interface PrimeverseOnlineExperienceProps {
   readonly quality: QualityLevel
@@ -37,17 +38,6 @@ interface ConnectedExperienceProps extends PrimeverseOnlineExperienceProps {
   readonly appearance: AvatarAppearance
   readonly client: PrimeverseOnlineClient
   readonly snapshot: OnlineClientSnapshot
-}
-
-function useReducedMotion(): boolean {
-  const [reduced, setReduced] = useState(() => typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches)
-  useEffect(() => {
-    const media = window.matchMedia('(prefers-reduced-motion: reduce)')
-    const update = () => setReduced(media.matches)
-    media.addEventListener('change', update)
-    return () => media.removeEventListener('change', update)
-  }, [])
-  return reduced
 }
 
 function PrimeverseOnlineExperienceConnected({

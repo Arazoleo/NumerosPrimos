@@ -5,17 +5,10 @@ import * as THREE from 'three'
 
 import { EMOTE_DURATION_MS, EMOTE_GLYPHS } from '../shared/protocol'
 import type { AvatarStateRef } from '../types'
+import { Bent } from './toon/CurvedWorld'
+import ToonCharacter, { TOON_HEAD_TOP, toonTones, type ToonRig } from './toon/ToonCharacter'
 
-// Every avatar reuses the same lightweight geometry pool; only its color materials differ.
-const TORSO_GEOMETRY = new THREE.CapsuleGeometry(0.38, 0.62, 7, 12)
-const CORE_GEOMETRY = new THREE.SphereGeometry(0.17, 16, 10)
-const HEAD_GEOMETRY = new THREE.SphereGeometry(0.39, 16, 10)
-const VISOR_GEOMETRY = new THREE.SphereGeometry(0.32, 16, 8)
-const ANTENNA_GEOMETRY = new THREE.ConeGeometry(0.1, 0.28, 6)
-const ARM_GEOMETRY = new THREE.CapsuleGeometry(0.13, 0.54, 5, 8)
-const HAND_GEOMETRY = new THREE.SphereGeometry(0.15, 10, 8)
-const LEG_GEOMETRY = new THREE.CapsuleGeometry(0.16, 0.6, 5, 8)
-const FOOT_GEOMETRY = new THREE.BoxGeometry(0.28, 0.25, 0.42)
+// Every avatar reuses the same lightweight geometry pool; the body itself lives in ToonCharacter.
 const EMOTE_BACKDROP_GEOMETRY = new THREE.CircleGeometry(0.43, 24)
 const ARRIVAL_RING_GEOMETRY = new THREE.RingGeometry(0.42, 0.49, 36)
 const ARRIVAL_BEAM_GEOMETRY = new THREE.CylinderGeometry(0.32, 0.62, 3.1, 16, 1, true)
@@ -23,6 +16,7 @@ const AURA_GEOMETRY = new THREE.TorusGeometry(0.62, 0.018, 5, 40)
 const PRESENCE_RING_GEOMETRY = new THREE.RingGeometry(0.52, 0.55, 40)
 const PRESENCE_DOT_GEOMETRY = new THREE.CircleGeometry(0.052, 12)
 const NAMEPLATE_GEOMETRY = new THREE.PlaneGeometry(1, 1)
+const CONTACT_SHADOW_GEOMETRY = new THREE.CircleGeometry(0.5, 24)
 
 const damp = (current: number, target: number, smoothing: number, delta: number): number => (
   THREE.MathUtils.damp(current, target, smoothing, delta)
@@ -52,14 +46,16 @@ export default function OnlineAvatar({ state, local = false, reducedMotion = fal
   const root = useRef<THREE.Group>(null)
   const body = useRef<THREE.Group>(null)
   const head = useRef<THREE.Group>(null)
-  const antenna = useRef<THREE.Mesh>(null)
+  const eyes = useRef<THREE.Group>(null)
+  const sway = useRef<THREE.Group>(null)
+  const cape = useRef<THREE.Group>(null)
   const leftArm = useRef<THREE.Group>(null)
   const rightArm = useRef<THREE.Group>(null)
   const leftLeg = useRef<THREE.Group>(null)
   const rightLeg = useRef<THREE.Group>(null)
   const leftFoot = useRef<THREE.Mesh>(null)
   const rightFoot = useRef<THREE.Mesh>(null)
-  const core = useRef<THREE.Mesh<THREE.SphereGeometry, THREE.MeshStandardMaterial>>(null)
+  const core = useRef<THREE.Mesh<THREE.BufferGeometry, THREE.MeshLambertMaterial>>(null)
   const nameMaterial = useRef<THREE.MeshBasicMaterial>(null)
   const nameBackdropMaterial = useRef<THREE.MeshBasicMaterial>(null)
   const nameplate = useRef<THREE.Group>(null)
@@ -82,13 +78,11 @@ export default function OnlineAvatar({ state, local = false, reducedMotion = fal
   const { camera } = useThree()
   const appearance = state.current.appearance
   const initialPosition = useMemo(() => new THREE.Vector3(...state.current.position), [state])
-  const visorStyle = appearance.visorStyle ?? 'slit'
   const auraStyle = appearance.auraStyle ?? 'none'
-  const visorScale = visorStyle === 'halo'
-    ? ([1.04, 0.58, 0.16] as const)
-    : visorStyle === 'triad'
-      ? ([0.78, 0.68, 0.19] as const)
-      : ([1, 0.38, 0.18] as const)
+  const blinkSeed = useMemo(() => toonTones(state.current.nickname).seed * 7, [state])
+  const rig = useMemo<ToonRig>(() => ({
+    body, head, eyes, sway, cape, leftArm, rightArm, leftLeg, rightLeg, leftFoot, rightFoot, core,
+  }), [])
 
   useFrame(({ clock }, delta) => {
     if (!root.current) return
@@ -138,10 +132,12 @@ export default function OnlineAvatar({ state, local = false, reducedMotion = fal
     const emoteExit = THREE.MathUtils.clamp((emoteDurationMs - emoteAge) / 260, 0, 1)
     const emoteWeight = emoteKind ? Math.sin(emotePhase * Math.PI * 0.5) * emoteExit : 0
 
+    // Braços levemente abertos em repouso, para não atravessarem a barriga.
+    const restSpread = 0.2 + (moving ? runWeight * 0.12 : 0)
     let leftArmX = moving ? stride : 0
-    let leftArmZ = 0
+    let leftArmZ = -restSpread
     let rightArmX = moving ? -stride : 0
-    let rightArmZ = 0
+    let rightArmZ = restSpread
     let headX = 0
     let headY = 0
     let headZ = 0
@@ -187,8 +183,10 @@ export default function OnlineAvatar({ state, local = false, reducedMotion = fal
 
     leftArmX *= emoteKind ? emoteWeight : 1
     rightArmX *= emoteKind ? emoteWeight : 1
-    leftArmZ *= emoteWeight || (emoteKind ? 0 : 1)
-    rightArmZ *= emoteWeight || (emoteKind ? 0 : 1)
+    if (emoteKind) {
+      leftArmZ = THREE.MathUtils.lerp(-restSpread, leftArmZ, emoteWeight)
+      rightArmZ = THREE.MathUtils.lerp(restSpread, rightArmZ, emoteWeight)
+    }
     headX *= emoteWeight
     headY *= emoteWeight
     headZ *= emoteWeight
@@ -231,19 +229,35 @@ export default function OnlineAvatar({ state, local = false, reducedMotion = fal
     dampRotation(head.current, headX, headY, headZ, delta, 10)
     if (leftFoot.current) leftFoot.current.rotation.x = damp(leftFoot.current.rotation.x, moving ? Math.max(-0.18, stride * 0.24) : 0, 14, delta)
     if (rightFoot.current) rightFoot.current.rotation.x = damp(rightFoot.current.rotation.x, moving ? Math.max(-0.18, -stride * 0.24) : 0, 14, delta)
-    if (antenna.current) antenna.current.rotation.z = reducedMotion ? 0 : damp(antenna.current.rotation.z, moving ? -strideWave * 0.11 : Math.sin(time * 2.1) * 0.025, 9, delta)
+    if (sway.current && !reducedMotion) {
+      // Antena, coques, pontas da faixa e penacho balançam com o passo e tremulam na corrida.
+      sway.current.rotation.z = damp(sway.current.rotation.z, moving ? -strideWave * 0.16 : Math.sin(time * 2.1 + blinkSeed) * 0.04, 9, delta)
+      sway.current.rotation.x = damp(sway.current.rotation.x, moving ? 0.18 + runWeight * 0.32 + Math.sin(time * 18) * 0.06 * runWeight : 0, 6, delta)
+    }
+    if (cape.current) {
+      const flutter = reducedMotion ? 0 : Math.sin(time * 9) * 0.04 * locomotionWeight
+      cape.current.rotation.x = damp(cape.current.rotation.x, (moving ? 0.22 + runWeight * 0.28 : 0.04) + flutter + (render.animation === 'jump' ? -0.2 : 0), 7, delta)
+    }
+    if (eyes.current) {
+      // Piscadinha a cada ~3,7 s, com fase diferente por jogador.
+      const blinkPhase = (time + blinkSeed) % 3.7
+      const blinking = !reducedMotion && blinkPhase < 0.13
+      const happy = emoteKind === 'celebrate' || emoteKind === 'heart'
+      eyes.current.scale.y = damp(eyes.current.scale.y, blinking ? 0.12 : happy ? 0.45 : 1, 30, delta)
+    }
     if (core.current) {
-      const sparkBoost = emoteKind === 'spark' ? emoteWeight * 2.2 : 0
-      core.current.material.emissiveIntensity = 1.5 + Math.sin(time * 3.2) * 0.35 + runWeight * 0.75 + sparkBoost
+      const sparkBoost = emoteKind === 'spark' ? emoteWeight * 1.4 : 0
+      core.current.material.emissiveIntensity = 0.45 + Math.sin(time * 3.2) * 0.15 + runWeight * 0.3 + sparkBoost
       const coreScale = 1 + sparkBoost * 0.08
       core.current.scale.setScalar(coreScale)
     }
 
     const distance = camera.position.distanceTo(root.current.position)
     const nameOpacity = THREE.MathUtils.clamp(1 - (distance - 8) / 24, 0, local ? 0.72 : 1)
-    if (nameplate.current) nameplate.current.visible = nameOpacity > 0.01 && arrivalAge > 0.18
+    // O próprio nome no meio da tela só atrapalha a vista: só os outros jogadores mostram plaquinha.
+    if (nameplate.current) nameplate.current.visible = !local && nameOpacity > 0.01 && arrivalAge > 0.18
     if (nameMaterial.current) nameMaterial.current.opacity = nameOpacity
-    if (nameBackdropMaterial.current) nameBackdropMaterial.current.opacity = nameOpacity * (local ? 0.34 : 0.52)
+    if (nameBackdropMaterial.current) nameBackdropMaterial.current.opacity = nameOpacity * (local ? 0.78 : 0.92)
     if (presenceDot.current) {
       const pulse = reducedMotion ? 1 : 0.86 + Math.sin(time * 3.4) * 0.14
       presenceDot.current.scale.setScalar(pulse)
@@ -272,7 +286,7 @@ export default function OnlineAvatar({ state, local = false, reducedMotion = fal
       const fadeStartsAt = emoteDurationMs * 0.72
       const fadeDuration = Math.max(1, emoteDurationMs - fadeStartsAt)
       emoteRoot.current.visible = emoteAge < emoteDurationMs
-      emoteRoot.current.position.y = 3.2 + (reducedMotion ? 0 : Math.min(emoteAge / 1000, 1) * 0.28)
+      emoteRoot.current.position.y = TOON_HEAD_TOP + 0.85 + (reducedMotion ? 0 : Math.min(emoteAge / 1000, 1) * 0.28)
       emoteRoot.current.rotation.z = reducedMotion ? 0 : Math.sin(time * 2.5) * 0.035
       const fade = emoteAge < fadeStartsAt ? 1 : Math.max(0, 1 - (emoteAge - fadeStartsAt) / fadeDuration)
       const emoteScale = 0.72 + Math.sin(Math.min(1, emoteAge / 260) * Math.PI * 0.5) * 0.34
@@ -310,88 +324,49 @@ export default function OnlineAvatar({ state, local = false, reducedMotion = fal
           <meshBasicMaterial color={appearance.accentColor} transparent opacity={0.22} depthWrite={false} />
         </mesh>
       )}
-      <group ref={body} scale={reducedMotion ? 1 : 0.001}>
-        <mesh geometry={TORSO_GEOMETRY} castShadow position={[0, 1.38, 0]}>
-          <meshStandardMaterial color={appearance.bodyColor} roughness={0.34} metalness={0.68} />
-        </mesh>
-        <mesh geometry={CORE_GEOMETRY} position={[0, 1.46, 0.37]} ref={core}>
-          <meshStandardMaterial color={appearance.accentColor} emissive={appearance.accentColor} emissiveIntensity={1.7} roughness={0.16} metalness={0.38} />
-        </mesh>
-        <group ref={head} position={[0, 2.17, 0]}>
-          <mesh geometry={HEAD_GEOMETRY} castShadow>
-            <meshStandardMaterial color={appearance.bodyColor} roughness={0.28} metalness={0.72} />
-          </mesh>
-          <mesh geometry={VISOR_GEOMETRY} position={[0, 0.03, 0.34]} scale={visorScale}>
-            <meshStandardMaterial color={appearance.visorColor} emissive={appearance.accentColor} emissiveIntensity={1.5} metalness={0.2} roughness={0.12} />
-          </mesh>
-          <mesh ref={antenna} geometry={ANTENNA_GEOMETRY} position={[0, 0.45, 0]}>
-            <meshStandardMaterial color={appearance.accentColor} emissive={appearance.accentColor} emissiveIntensity={1.3} />
-          </mesh>
-        </group>
-
-        <group ref={leftArm} position={[-0.49, 1.72, 0]}>
-          <mesh geometry={ARM_GEOMETRY} castShadow position={[0, -0.42, 0]}>
-            <meshStandardMaterial color={appearance.bodyColor} roughness={0.38} metalness={0.65} />
-          </mesh>
-          <mesh geometry={HAND_GEOMETRY} position={[0, -0.78, 0]}>
-            <meshStandardMaterial color={appearance.accentColor} emissive={appearance.accentColor} emissiveIntensity={0.75} />
-          </mesh>
-        </group>
-        <group ref={rightArm} position={[0.49, 1.72, 0]}>
-          <mesh geometry={ARM_GEOMETRY} castShadow position={[0, -0.42, 0]}>
-            <meshStandardMaterial color={appearance.bodyColor} roughness={0.38} metalness={0.65} />
-          </mesh>
-          <mesh geometry={HAND_GEOMETRY} position={[0, -0.78, 0]}>
-            <meshStandardMaterial color={appearance.accentColor} emissive={appearance.accentColor} emissiveIntensity={0.75} />
-          </mesh>
-        </group>
-        <group ref={leftLeg} position={[-0.22, 1.03, 0]}>
-          <mesh geometry={LEG_GEOMETRY} castShadow position={[0, -0.45, 0]}>
-            <meshStandardMaterial color={appearance.bodyColor} roughness={0.45} metalness={0.55} />
-          </mesh>
-          <mesh ref={leftFoot} geometry={FOOT_GEOMETRY} castShadow position={[0, -0.83, 0.09]} scale={[1.1, 0.65, 1.45]}>
-            <meshStandardMaterial color="#07101d" roughness={0.6} metalness={0.45} />
-          </mesh>
-        </group>
-        <group ref={rightLeg} position={[0.22, 1.03, 0]}>
-          <mesh geometry={LEG_GEOMETRY} castShadow position={[0, -0.45, 0]}>
-            <meshStandardMaterial color={appearance.bodyColor} roughness={0.45} metalness={0.55} />
-          </mesh>
-          <mesh ref={rightFoot} geometry={FOOT_GEOMETRY} castShadow position={[0, -0.83, 0.09]} scale={[1.1, 0.65, 1.45]}>
-            <meshStandardMaterial color="#07101d" roughness={0.6} metalness={0.45} />
-          </mesh>
-        </group>
-      </group>
+      <mesh geometry={CONTACT_SHADOW_GEOMETRY} position={[0, 0.03, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+        <meshBasicMaterial color="#272631" transparent opacity={0.16} depthWrite={false} />
+      </mesh>
+      <ToonCharacter
+        rig={rig}
+        appearance={appearance}
+        nickname={state.current.nickname}
+        initialScale={reducedMotion ? 1 : 0.001}
+      />
 
       <group ref={nameplate}>
-        <Billboard position={[0, 2.86, 0]} follow>
+        <Bent>
+        <Billboard position={[0, TOON_HEAD_TOP + 0.42, 0]} follow>
           <mesh position={[0, 0.15, -0.018]} scale={[2.25, 0.38, 1]}>
             <primitive object={NAMEPLATE_GEOMETRY} attach="geometry" />
-            <meshBasicMaterial ref={nameBackdropMaterial} color="#020817" transparent opacity={0.46} depthTest={false} depthWrite={false} />
+            <meshBasicMaterial ref={nameBackdropMaterial} color="#f6f2e5" transparent opacity={0.9} depthTest={false} depthWrite={false} />
           </mesh>
           <mesh ref={presenceDot} geometry={PRESENCE_DOT_GEOMETRY} position={[-0.86, 0.15, 0.006]}>
             <meshBasicMaterial color={appearance.accentColor} transparent opacity={0.95} depthTest={false} depthWrite={false} />
           </mesh>
-          <Text position={[0.08, 0.03, 0.01]} fontSize={0.25} color="#f1fbff" anchorY="bottom" outlineColor="#020611" outlineWidth={0.025}>
+          <Text position={[0.08, 0.03, 0.01]} fontSize={0.25} color="#272631" anchorY="bottom">
             {state.current.nickname}
             <meshBasicMaterial ref={nameMaterial} transparent depthTest={false} depthWrite={false} />
           </Text>
         </Billboard>
+        </Bent>
       </group>
 
       <group ref={emoteRoot} visible={false}>
+        <Bent>
         <Billboard follow>
           <mesh ref={emoteBackdrop} geometry={EMOTE_BACKDROP_GEOMETRY} position={[0, 0, -0.015]}>
-            <meshBasicMaterial color="#07111f" transparent opacity={0.84} depthTest={false} depthWrite={false} />
+            <meshBasicMaterial color="#f6f2e5" transparent opacity={0.95} depthTest={false} depthWrite={false} />
           </mesh>
           <mesh ref={emoteHalo} geometry={ARRIVAL_RING_GEOMETRY} position={[0, 0, -0.007]}>
             <meshBasicMaterial color={appearance.accentColor} transparent opacity={0.82} depthTest={false} depthWrite={false} />
           </mesh>
-          <Text ref={emoteText} position={[0, -0.01, 0]} fontSize={0.48} color="#ffffff" outlineColor="#08111e" outlineWidth={0.025}>
+          <Text ref={emoteText} position={[0, -0.01, 0]} fontSize={0.48} color="#272631">
             {state.current.emote ? EMOTE_GLYPHS[state.current.emote.kind] : '✦'}
-            <meshBasicMaterial ref={emoteMaterial} color="#ffffff" transparent depthTest={false} depthWrite={false} />
+            <meshBasicMaterial ref={emoteMaterial} color="#272631" transparent depthTest={false} depthWrite={false} />
           </Text>
         </Billboard>
+        </Bent>
       </group>
     </group>
   )

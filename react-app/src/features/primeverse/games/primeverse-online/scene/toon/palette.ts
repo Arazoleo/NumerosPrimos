@@ -1,0 +1,51 @@
+/** Paleta do Nexus desenhado: pastel quente, céu turquesa e nanquim. */
+export const TOON_INK = '#272631'
+
+export const TOON = {
+  sky: '#7ccfc6',
+  skyHigh: '#52b6b2',
+  skyLow: '#a6e0d6',
+  fog: '#a3ddd3',
+  cloud: '#f6f8f1',
+  cloudShade: '#cfe8e2',
+  sea: '#4fb3ad',
+  seaDeep: '#3b9a99',
+  foam: '#eef8f1',
+  sand: '#ecd9ac',
+  cliff: '#c9a57a',
+  grass: '#9fcb7c',
+  grassDark: '#80b265',
+  path: '#eadfc4',
+  pathEdge: '#d4c4a0',
+  stone: '#d3cfc3',
+  stoneDark: '#a9a49a',
+  wall: '#f1e8d3',
+  wallAlt: '#e7d6c2',
+  wood: '#a77753',
+  woodDark: '#7c5539',
+  roofRed: '#d8644e',
+  roofBlue: '#5a8fbc',
+  roofGreen: '#6f9f74',
+  roofPlum: '#9b6b8e',
+  leaf: '#76ad63',
+  leafLight: '#9ccb79',
+  leafDark: '#5a8f52',
+  trunk: '#8a6343',
+  lamp: '#fff1b8',
+  yellow: '#f2c94c',
+  red: '#d9534f',
+  blue: '#5aa9e6',
+  paper: '#f6f2e5',
+} as const
+
+/** Tons de destaque de cada marco, mais quentes e menos neon do que antes. */
+export const TOON_ACCENT = {
+  spawn: '#5aa9e6',
+  core: '#9b7fd6',
+  garden: '#6fbf73',
+  temple: '#e89b4f',
+  tower: '#e07aa8',
+  arch: '#5a8fd6',
+  observatory: '#8ca2d8',
+  void: '#d9534f',
+} as const

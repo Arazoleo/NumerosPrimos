@@ -23,7 +23,7 @@
   max-height: calc(100dvh - 180px);
   overflow-y: auto;
   scrollbar-width: thin;
-  scrollbar-color: rgba(101, 239, 255, .3) rgba(3, 8, 18, .2);
+  scrollbar-color: var(--pvo-ink) transparent;
 }
 
 .pvo-entry-card--enhanced::-webkit-scrollbar {
@@ -31,7 +31,7 @@
 }
 
 .pvo-entry-card--enhanced::-webkit-scrollbar-track {
-  background: rgba(3, 8, 18, .2);
+  background: var(--pvo-paper);
 }
 
 .pvo-entry-card--enhanced::-webkit-scrollbar-thumb {
@@ -57,8 +57,8 @@
   gap: 10px;
   height: 24px;
   margin-bottom: 12px;
-  color: #c9d8e6;
-  font: 600 11px/1 'JetBrains Mono', monospace;
+  color: var(--pvo-ink);
+  font: 600 11px/1 var(--pvo-font);
   letter-spacing: .14em;
 }
 
@@ -67,7 +67,7 @@
   place-items: center;
   width: 28px;
   height: 24px;
-  border: 1px solid rgba(101, 239, 255, .35);
+  border: 2px solid var(--pvo-ink);
   color: var(--pvo-cyan);
   font-size: 10px;
   font-weight: 700;
@@ -81,7 +81,7 @@
 /* Contador de caracteres do codinome, alinhado à direita. */
 .pvo-custom-step__head > small {
   margin-left: auto;
-  color: #7d8fa4;
+  color: var(--pvo-muted);
   font-size: 9px;
   font-weight: 500;
 }
@@ -117,17 +117,15 @@
   gap: 5px;
   min-width: 0;
   padding: 8px 4px 7px;
-  border: 1px solid rgba(134, 195, 236, .15);
-  color: #8fa0b6;
-  background: linear-gradient(135deg, color-mix(in srgb, var(--choice-accent) 5%, transparent), transparent),
-              rgba(3, 8, 18, .4);
+  border: 2px solid var(--pvo-ink);
+  color: var(--pvo-muted);
+  background: var(--pvo-paper);
   transition: border-color .2s, background .2s, box-shadow .2s, transform .2s;
 }
 
 .pvo-choice:hover {
-  border-color: color-mix(in srgb, var(--choice-accent) 70%, transparent);
-  background: linear-gradient(135deg, color-mix(in srgb, var(--choice-accent) 10%, transparent), transparent),
-              rgba(3, 8, 18, .6);
+  border-color: var(--pvo-ink);
+  background: var(--pvo-paper);
   transform: translateY(-1px);
 }
 
@@ -140,8 +138,7 @@
 .pvo-choice.active {
   border-color: var(--choice-accent);
   color: var(--choice-accent);
-  background: linear-gradient(135deg, color-mix(in srgb, var(--choice-accent) 15%, transparent), transparent),
-              rgba(3, 8, 18, .7);
+  background: var(--pvo-paper);
   box-shadow: 0 0 14px color-mix(in srgb, var(--choice-accent) 25%, transparent),
               inset 0 0 0 1px var(--choice-accent);
 }
@@ -164,17 +161,17 @@
 
 .pvo-choice__name {
   max-width: 100%;
-  font: 600 7px/1.25 'JetBrains Mono', monospace;
+  font: 600 10px/1.25 var(--pvo-font);
   letter-spacing: .06em;
   text-align: center;
   text-transform: uppercase;
 }
 
-/* Ícone SVG dos personagens (CharacterIcon) ocupa toda a área de arte. */
+/* Retrato desenhado dos personagens (CharacterIcon) ocupa toda a área de arte. */
 .pvo-char-icon {
   width: 100%;
   height: 100%;
-  color: var(--char-accent);
+  overflow: visible;
 }
 
 /* ───────────────────────── Ficha de detalhes ───────────────────────── */
@@ -184,7 +181,7 @@
   --detail-accent: #5ceee5;
   margin-top: 10px;
   padding: 12px;
-  border: 1px solid color-mix(in srgb, var(--detail-accent) 20%, transparent);
+  border: 2px solid var(--pvo-ink);
   border-left: 2px solid var(--detail-accent);
   background: linear-gradient(120deg,
               color-mix(in srgb, var(--detail-accent) 7%, transparent),
@@ -200,14 +197,14 @@
 }
 
 .pvo-detail-card__head strong {
-  color: #eafaff;
-  font: 700 11px/1.2 'Space Grotesk', sans-serif;
+  color: var(--pvo-ink);
+  font: 700 11px/1.2 var(--pvo-font);
   letter-spacing: .02em;
 }
 
 .pvo-detail-card__head small {
   color: var(--detail-accent);
-  font: 600 7px/1 'JetBrains Mono', monospace;
+  font: 600 10px/1 var(--pvo-font);
   letter-spacing: .12em;
   text-align: right;
   text-transform: uppercase;
@@ -215,8 +212,8 @@
 
 .pvo-detail-card > p {
   margin: 0;
-  color: #adc5d8;
-  font: 500 10px/1.5 'Inter', sans-serif;
+  color: var(--pvo-ink);
+  font: 500 10px/1.5 var(--pvo-font);
 }
 
 /*
@@ -231,7 +228,7 @@
   border: 1px solid var(--detail-accent);
   color: var(--detail-accent);
   background: color-mix(in srgb, var(--detail-accent) 10%, transparent);
-  font: 700 8px/1 'JetBrains Mono', monospace;
+  font: 700 11px/1 var(--pvo-font);
   letter-spacing: .1em;
   transition: background .2s, box-shadow .2s, opacity .2s;
 }
@@ -254,95 +251,14 @@
   }
 }
 
-/* ───────────────── Arte dos personagens (CharacterArt.tsx) ─────────────────
- * Variáveis lidas do container .pvo-avatar-preview:
- *   --body   cor do traje escolhida pelo jogador
- *   --accent cor do brilho da energia
- *   --visor  cor da viseira (acompanha o brilho)
- *   --char   cor-assinatura do personagem (azul, roxo, verde ou dourado)
+/* ───────────────── Prévia 3D (scene/CharacterPreview.tsx) ─────────────────
+ * O canvas ocupa a prévia inteira; a animação da energia e o nome ficam por cima.
  */
-
-.pvo-fig {
-  display: block;
-  width: 100%;
-  height: 100%;
-  overflow: visible;
+.pvo-avatar-preview__stage {
+  position: absolute !important;
+  inset: 0;
+  z-index: 0;
 }
-
-/* Traje: cor escolhida com contorno levemente tingido pela energia. */
-.pvo-fig__suit {
-  fill: var(--body);
-  stroke: color-mix(in srgb, var(--accent) 35%, #0b1626);
-  stroke-width: .8;
-}
-
-/* Partes escuras comuns: luvas, botas, gola, moldura da viseira. */
-.pvo-fig__dark {
-  fill: #0e1a2c;
-}
-
-/* Detalhes na cor-assinatura do personagem. */
-.pvo-fig__char {
-  fill: var(--char);
-}
-
-/* Versão mais escura da cor-assinatura (capuz e casaco da Lúmina). */
-.pvo-fig__char-deep {
-  fill: color-mix(in srgb, var(--char) 72%, #0e1a2c);
-}
-
-/* Traços na cor-assinatura (faixa do Zeta, alça do cadeado do Orion). */
-.pvo-fig__char-line {
-  fill: none;
-  stroke: var(--char);
-  stroke-width: 2.6;
-  stroke-linecap: round;
-}
-
-.pvo-fig__thin {
-  stroke-width: 1.4;
-}
-
-.pvo-fig__soft {
-  opacity: .8;
-}
-
-.pvo-fig__visor {
-  fill: var(--visor);
-}
-
-/* Núcleo luminoso no peito do Primo. */
-.pvo-fig__core {
-  fill: var(--accent);
-}
-
-.pvo-fig__ring {
-  fill: #0e1a2c;
-  stroke: var(--char);
-  stroke-width: 1.4;
-}
-
-/* Lupa da Lúmina: lente translúcida e cabo escuro. */
-.pvo-fig__lens {
-  fill: color-mix(in srgb, var(--visor) 30%, transparent);
-  stroke: var(--char);
-  stroke-width: 2.4;
-}
-
-.pvo-fig__handle {
-  fill: none;
-  stroke: #0e1a2c;
-  stroke-width: 3;
-  stroke-linecap: round;
-}
-
-/* Cadeado pequeno no peito do Orion. */
-.pvo-fig__lock {
-  fill: var(--char);
-}
-
-/* Símbolo "{ }" no peito da Lúmina. */
-.pvo-fig__code {
-  fill: var(--char);
-  font: 700 6.5px/1 'JetBrains Mono', monospace;
+.pvo-avatar-preview > :not(.pvo-avatar-preview__stage) {
+  z-index: 1;
 }

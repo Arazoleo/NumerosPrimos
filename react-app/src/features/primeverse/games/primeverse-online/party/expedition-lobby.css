@@ -2,28 +2,32 @@
 .pvo-lobby-toggle {
   position: absolute;
   right: clamp(14px, 2vw, 30px);
-  bottom: clamp(88px, 12vh, 132px);
+  bottom: 156px;
   z-index: 9;
   display: inline-flex;
   align-items: center;
   gap: 8px;
   padding: 10px 14px;
-  border: 1px solid rgba(155, 240, 189, 0.35);
-  background: rgba(4, 14, 10, 0.82);
-  color: #d9ffe9;
-  font: 700 9px/1 'JetBrains Mono', ui-monospace, monospace;
-  letter-spacing: 0.18em;
+  border: 2px solid var(--pvo-ink);
+  border-radius: var(--pvo-radius);
+  background: var(--pvo-paper);
+  color: var(--pvo-ink);
+  box-shadow: 3px 3px 0 var(--pvo-ink);
+  font: 800 12px/1 var(--pvo-font);
+  letter-spacing: .04em;
   cursor: pointer;
   pointer-events: auto;
-  backdrop-filter: blur(8px);
+  transition: transform .12s, box-shadow .12s;
 }
 
 .pvo-lobby-toggle:hover {
-  background: rgba(10, 30, 20, 0.9);
+  background: var(--pvo-yellow);
+  transform: translate(-1px, -1px);
+  box-shadow: 4px 4px 0 var(--pvo-ink);
 }
 
 .pvo-lobby-toggle i {
-  color: #9bf0bd;
+  color: var(--pvo-ink);
   font-style: normal;
 }
 
@@ -34,11 +38,11 @@
   z-index: 9;
   width: min(320px, calc(100vw - 28px));
   padding: 14px;
-  border: 1px solid rgba(155, 240, 189, 0.28);
-  background: linear-gradient(160deg, rgba(5, 18, 12, 0.96), rgba(2, 9, 6, 0.92));
-  color: #d9ffe9;
+  border: 2px solid var(--pvo-ink);
+  background: var(--pvo-paper);
+  color: var(--pvo-ink);
   pointer-events: auto;
-  backdrop-filter: blur(10px);
+  backdrop-filter: none;
 }
 
 .pvo-lobby header {
@@ -46,22 +50,22 @@
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  font: 700 8px/1.2 'JetBrains Mono', ui-monospace, monospace;
-  letter-spacing: 0.2em;
-  color: #9bf0bd;
+  font: 700 11px/1.2 'JetBrains Mono', ui-monospace, monospace;
+  letter-spacing: .03em;
+  color: var(--pvo-ink);
 }
 
 .pvo-lobby header button {
   border: 0;
   background: none;
-  color: #6d8a7c;
+  color: var(--pvo-muted);
   font-size: 14px;
   cursor: pointer;
 }
 
 .pvo-lobby__lead {
   margin: 10px 0;
-  color: #a9c3b5;
+  color: var(--pvo-ink);
   font-size: 11px;
   line-height: 1.5;
 }
@@ -76,22 +80,22 @@
   align-items: center;
   gap: 9px;
   padding: 9px 10px;
-  border: 1px solid rgba(155, 240, 189, 0.16);
+  border: 2px solid var(--pvo-ink);
   background: rgba(155, 240, 189, 0.05);
-  color: #e6fff0;
+  color: var(--pvo-ink);
   font: 600 10px/1 'JetBrains Mono', ui-monospace, monospace;
-  letter-spacing: 0.08em;
+  letter-spacing: .03em;
   cursor: pointer;
   text-align: left;
 }
 
 .pvo-lobby__games button:hover {
-  border-color: var(--expedition-accent, #9bf0bd);
+  border-color: var(--pvo-ink);
   background: rgba(155, 240, 189, 0.1);
 }
 
 .pvo-lobby__games i {
-  color: var(--expedition-accent, #9bf0bd);
+  color: var(--expedition-accent, var(--pvo-ink));
   font-style: normal;
 }
 
@@ -105,22 +109,22 @@
   flex: 1;
   min-width: 0;
   padding: 9px 10px;
-  border: 1px solid rgba(155, 240, 189, 0.2);
-  background: rgba(0, 0, 0, 0.4);
-  color: #eafff3;
+  border: 2px solid var(--pvo-ink);
+  background: var(--pvo-paper);
+  color: var(--pvo-ink);
   font: 700 13px/1 'JetBrains Mono', ui-monospace, monospace;
-  letter-spacing: 0.3em;
+  letter-spacing: .03em;
   text-align: center;
   text-transform: uppercase;
 }
 
 .pvo-lobby__join button {
   padding: 0 12px;
-  border: 1px solid rgba(155, 240, 189, 0.35);
+  border: 2px solid var(--pvo-ink);
   background: rgba(155, 240, 189, 0.12);
-  color: #d9ffe9;
+  color: var(--pvo-ink);
   font: 700 9px/1 'JetBrains Mono', ui-monospace, monospace;
-  letter-spacing: 0.14em;
+  letter-spacing: .03em;
   cursor: pointer;
 }
 
@@ -141,18 +145,18 @@
   place-items: center;
   width: 40px;
   height: 48px;
-  border: 1px solid rgba(155, 240, 189, 0.4);
+  border: 2px solid var(--pvo-ink);
   background: rgba(155, 240, 189, 0.07);
-  color: #ecfff4;
+  color: var(--pvo-ink);
   font: 700 22px/1 'JetBrains Mono', ui-monospace, monospace;
 }
 
 .pvo-lobby__share {
   display: block;
   margin-bottom: 10px;
-  color: #7d998b;
+  color: var(--pvo-muted);
   font-size: 9px;
-  letter-spacing: 0.08em;
+  letter-spacing: .03em;
   text-align: center;
 }
 
@@ -169,27 +173,27 @@
   align-items: center;
   gap: 9px;
   padding: 7px 9px;
-  border: 1px solid rgba(155, 240, 189, 0.1);
+  border: 2px solid var(--pvo-ink);
   background: rgba(155, 240, 189, 0.03);
   font-size: 11px;
 }
 
 .pvo-lobby__members li i {
   width: 16px;
-  color: #6d8a7c;
+  color: var(--pvo-muted);
   font-style: normal;
   text-align: center;
 }
 
 .pvo-lobby__members li.is-ready i {
-  color: #6cf5a5;
+  color: var(--pvo-ink);
 }
 
 .pvo-lobby__members li em {
   margin-left: auto;
-  color: #9bf0bd;
-  font: 700 7px/1 'JetBrains Mono', ui-monospace, monospace;
-  letter-spacing: 0.18em;
+  color: var(--pvo-ink);
+  font: 700 10px/1 'JetBrains Mono', ui-monospace, monospace;
+  letter-spacing: .03em;
   font-style: normal;
 }
 
@@ -205,16 +209,16 @@
 
 .pvo-lobby__actions button {
   padding: 11px;
-  border: 1px solid rgba(155, 240, 189, 0.35);
+  border: 2px solid var(--pvo-ink);
   background: rgba(155, 240, 189, 0.1);
-  color: #e6fff0;
+  color: var(--pvo-ink);
   font: 700 10px/1 'JetBrains Mono', ui-monospace, monospace;
-  letter-spacing: 0.16em;
+  letter-spacing: .03em;
   cursor: pointer;
 }
 
 .pvo-lobby__actions button.is-active {
-  border-color: #6cf5a5;
+  border-color: var(--pvo-ink);
   background: rgba(108, 245, 165, 0.18);
 }
 
@@ -223,10 +227,19 @@
   cursor: default;
 }
 
+/* Camada de papel: cartão recortado, botões com sombra dura e código em carimbo. */
+.pvo-lobby { border-radius: 12px 16px 13px 17px / 16px 12px 17px 13px; box-shadow: 6px 6px 0 var(--pvo-ink); }
+.pvo-lobby header span { font: 400 13px/1 var(--pvo-display); }
+.pvo-lobby__games button, .pvo-lobby__join input, .pvo-lobby__join button, .pvo-lobby__actions button { border-radius: 8px; box-shadow: 2px 2px 0 var(--pvo-ink); font-family: var(--pvo-font); font-weight: 800; transition: transform .12s, box-shadow .12s, background .12s; }
+.pvo-lobby__games button:hover, .pvo-lobby__join button:not(:disabled):hover, .pvo-lobby__actions button:not(:disabled):hover { background: var(--pvo-yellow); transform: translate(-1px, -1px); box-shadow: 3px 3px 0 var(--pvo-ink); }
+.pvo-lobby__join button:not(:disabled), .pvo-lobby__actions .pvo-lobby__launch:not(:disabled) { background: var(--pvo-yellow); }
+.pvo-lobby__join button:disabled, .pvo-lobby__actions button:disabled { opacity: .5; box-shadow: none; }
+.pvo-lobby__code b { font-family: var(--pvo-display); letter-spacing: .12em; }
+
 @media (max-width: 720px) {
   .pvo-lobby,
   .pvo-lobby-toggle {
     right: 12px;
-    bottom: 132px;
+    bottom: 184px;
   }
 }

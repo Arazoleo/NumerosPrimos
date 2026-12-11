@@ -15,7 +15,9 @@ import {
   sanitizeNickname,
 } from './shared/protocol'
 import type { SessionIdentity } from './session/sessionStorage'
-import { CHARACTERS, CharacterFigure, CharacterIcon, ENERGIES, EnergyAnimation, getCharacter, getEnergy } from './customization'
+import { CHARACTERS, CharacterIcon, ENERGIES, EnergyAnimation, getCharacter, getEnergy } from './customization'
+import CharacterPreview from './scene/CharacterPreview'
+import { useReducedMotion } from './useReducedMotion'
 import './primeverse-online.css'
 import './customization/character-customization.css'
 
@@ -23,6 +25,7 @@ export default function PrimeverseOnlinePage(): JSX.Element {
   useDocumentTitle('Primeverse Online · Mundo compartilhado')
   const { savedIdentity, activeIdentity, startSession, endSession } = usePrimeverseSession()
   const { quality, setQuality, profile } = useQualitySettings()
+  const reducedMotion = useReducedMotion()
   const [nickname, setNickname] = useState(savedIdentity.nickname)
   const [appearance, setAppearance] = useState<AvatarAppearance>({
     ...savedIdentity.appearance,
@@ -105,10 +108,8 @@ export default function PrimeverseOnlinePage(): JSX.Element {
 
           {/* Prévia: personagem escolhido + efeito da energia atual */}
           <div className="pvo-avatar-preview" style={{ '--body': appearance.bodyColor, '--accent': appearance.accentColor, '--visor': appearance.visorColor, '--char': currentCharacter.accent } as React.CSSProperties} aria-hidden="true">
+            <CharacterPreview appearance={appearance} nickname={nickname} celebrating={testingPower} reducedMotion={reducedMotion} />
             <EnergyAnimation type={appearance.energyType ?? 'prime-ring'} color={appearance.accentColor} active={testingPower} />
-            <div className="pvo-avatar-preview__bot">
-              <CharacterFigure id={currentCharacter.id} />
-            </div>
             <span className="pvo-avatar-preview__name">{nickname.trim() || 'SEU NOME'}</span>
           </div>
 

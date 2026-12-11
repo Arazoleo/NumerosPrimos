@@ -135,9 +135,12 @@ export const PORTAL_ROUTES: Readonly<Record<PortalId, PortalRoute>> = Object.fre
     id: 'portal-primebound',
     fromRealm: 'nexus',
     toRealm: 'nexus',
-    source: [18, 0.04, -19.4],
+    // Espelha a Forja na ponta do caminho do Jardim. Antes dividia o ponto do
+    // Núcleo 257 e nunca vencia a disputa de "interação mais próxima".
+    source: [-15.1, 0.04, -5],
     destination: [0, 0.04, 13],
     label: 'viajar para Primebound: O Último Primo',
+    displayName: 'Primebound',
     accent: '#f2c15c',
   },
   'portal-nexus-catacombs': {

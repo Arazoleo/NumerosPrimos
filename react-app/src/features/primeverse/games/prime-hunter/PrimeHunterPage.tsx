@@ -70,6 +70,20 @@ export default function PrimeHunterPage() {
   const crosshairRef = useRef<HTMLDivElement>(null)
   const shellRef = useRef<HTMLElement>(null)
   const threeRef = useRef<{ camera: THREE.Camera; canvas: HTMLCanvasElement } | null>(null)
+  const [tutorialOpen, setTutorialOpen] = useState(false)
+  const [tutorialDone, setTutorialDone] = useState(readTutorialComplete)
+  const [tutorial, dispatchTutorial] = useReducer(tutorialReducer, initialTutorialState)
+  const tutorialStep = TUTORIAL_STEPS[tutorial.stepIndex]
+  const tutorialWaveActive = tutorialOpen && tutorial.phase === 'running' && tutorialStep.wave.length > 0
+  const showHud = status !== 'ready' || (tutorialOpen && tutorialStep.id === 'briefing')
+  const [highlightIndex, setHighlightIndex] = useState(0)
+  const highlights = tutorialOpen ? tutorialStep.highlights : undefined
+  const hudFocus = highlights?.[highlightIndex]?.target ?? null
+  const focusClass = (target: string) => (hudFocus === target ? ' is-tutorial-focus' : '')
+  const script = useMemo(
+    () => (tutorialOpen && tutorialStep.wave.length > 0 ? { id: tutorial.waveId, values: tutorialStep.wave } : null),
+    [tutorialOpen, tutorialStep, tutorial.waveId],
+  )
 
   const attempts = hits + errors
   const accuracy = attempts === 0 ? 100 : Math.round((hits / attempts) * 100)
@@ -205,7 +219,7 @@ export default function PrimeHunterPage() {
 
   const shootEmpty = useCallback((event: MouseEvent) => {
     const three = threeRef.current
-    if (status !== 'playing' || !three) return
+    if ((status !== 'playing' && !tutorialWaveActive) || !three) return
     // Projeta o clique pela câmera real até o plano z = -8,
     // para o feixe terminar exatamente sob a mira em qualquer ponto da tela.
     const rect = three.canvas.getBoundingClientRect()

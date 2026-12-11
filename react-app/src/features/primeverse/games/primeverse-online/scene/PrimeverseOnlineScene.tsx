@@ -8,8 +8,10 @@ import type { PrimeverseOnlineClient, RemotePlayer } from '../network/Primeverse
 import { realmForPosition, type PortalId, type RealmId } from '../shared/realms'
 import type { AvatarRenderState, AvatarStateRef, CameraLook, InteractionTarget, MovementInput } from '../types'
 import { DEFAULT_APPEARANCE } from '../types'
+import { nearestVillager, villagerPositions, villagerTalk } from '../villagers'
 import { isInsideOnlineWorld, nearestInteraction, ONLINE_SPAWN, onlineLocationName, resolveOnlineCollision, VOID_LEVEL } from '../world'
 import NexusVillage from './NexusVillage'
+import Villagers from './Villagers'
 import OnlineAvatar from './OnlineAvatar'
 import { CurvedWorld } from './toon/CurvedWorld'
 import ToonPost from './toon/ToonPost'
@@ -34,6 +36,8 @@ interface PrimeverseOnlineSceneProps {
   readonly activePortalId?: PortalId | null
   readonly onPortalTravel: (portalId: PortalId) => boolean
   readonly onInteractionTarget: (target: InteractionTarget | null) => void
+  readonly onTalk: (villagerId: string) => void
+  readonly onTalkEnd: () => void
   readonly onLocation: (name: string) => void
   readonly onRealm: (realmId: RealmId) => void
   readonly onVoidState: (active: boolean) => void
@@ -46,7 +50,7 @@ const CAMERA_DESIRED = new THREE.Vector3()
 const CAMERA_LOOK_AT = new THREE.Vector3()
 const BASE_GROUND_Y = 0.04
 
-function PlayerController({ client, localAvatar, input, look, paused, reducedMotion, coreProximity, onInteractionTarget, onLocation, onRealm, onVoidState, onSecret, onPortalTravel }: {
+function PlayerController({ client, localAvatar, input, look, paused, reducedMotion, coreProximity, onInteractionTarget, onTalk, onTalkEnd, onLocation, onRealm, onVoidState, onSecret, onPortalTravel }: {
   readonly client: PrimeverseOnlineClient
   readonly localAvatar: AvatarStateRef
   readonly input: React.MutableRefObject<MovementInput>
@@ -55,6 +59,8 @@ function PlayerController({ client, localAvatar, input, look, paused, reducedMot
   readonly reducedMotion: boolean
   readonly coreProximity: React.MutableRefObject<number>
   readonly onInteractionTarget: (target: InteractionTarget | null) => void
+  readonly onTalk: (villagerId: string) => void
+  readonly onTalkEnd: () => void
   readonly onLocation: (name: string) => void
   readonly onRealm: (realmId: RealmId) => void
   readonly onVoidState: (active: boolean) => void
@@ -199,15 +205,31 @@ function PlayerController({ client, localAvatar, input, look, paused, reducedMot
         onVoidState(true)
       }
 
-      const target = nearestInteraction(state.position)
-      if ((target?.id ?? null) !== lastTarget.current) {
-        lastTarget.current = target?.id ?? null
+      let target: InteractionTarget | null = nearestInteraction(state.position)
+      // Moradores andam, então entram na disputa de "quem está mais perto" a cada quadro.
+      const resident = nearestVillager(state.position[0], state.position[2])
+      if (resident && (!target || resident.distance < target.distance)) {
+        const talking = villagerTalk.id === resident.villager.id
+        target = {
+          id: `npc-${resident.villager.id}`,
+          label: talking ? `continuar a conversa com ${resident.villager.name}` : `conversar com ${resident.villager.name}`,
+          distance: resident.distance,
+        }
+      }
+      if (villagerTalk.id) {
+        const talkingTo = villagerPositions.get(villagerTalk.id)
+        if (!talkingTo || Math.hypot(talkingTo[0] - state.position[0], talkingTo[1] - state.position[2]) > 4.2) onTalkEnd()
+      }
+      const targetKey = target ? `${target.id}|${target.label}` : null
+      if (targetKey !== lastTarget.current) {
+        lastTarget.current = targetKey
         onInteractionTarget(target)
       }
       if (input.current.keys.has('InteractQueued')) {
         input.current.keys.delete('InteractQueued')
         if (target) {
-          if (target.id.startsWith('pedestal-')) client.sendInteraction(target.id as `pedestal-${12 | 13 | 15 | 17}`, 'vote')
+          if (target.id.startsWith('npc-')) onTalk(target.id.slice(4))
+          else if (target.id.startsWith('pedestal-')) client.sendInteraction(target.id as `pedestal-${12 | 13 | 15 | 17}`, 'vote')
           else if (target.id.startsWith('secret-')) {
             client.sendInteraction(target.id as 'secret-997' | 'secret-mersenne' | 'secret-constellation', 'discover')
             onSecret(target.id)
@@ -340,6 +362,7 @@ export default function PrimeverseOnlineScene(props: PrimeverseOnlineSceneProps)
         activePortalId={props.activePortalId}
         onPortalSelect={(route) => { props.onPortalTravel(route.id) }}
       />
+      <Villagers localAvatar={props.localAvatar} reducedMotion={props.reducedMotion} />
       <OnlineAvatar state={props.localAvatar} local reducedMotion={props.reducedMotion} />
       {props.remotes.map((player) => <RemoteAvatar key={player.id} player={player} client={props.client} reducedMotion={props.reducedMotion} paused={props.paused} />)}
       <PrimeWave key={waveKey} active={props.eventPhase === 'revealed' && props.eventSuccess === true && props.winningValue === 13} />
@@ -352,6 +375,8 @@ export default function PrimeverseOnlineScene(props: PrimeverseOnlineSceneProps)
         reducedMotion={props.reducedMotion}
         coreProximity={coreProximity}
         onInteractionTarget={props.onInteractionTarget}
+        onTalk={props.onTalk}
+        onTalkEnd={props.onTalkEnd}
         onLocation={props.onLocation}
         onRealm={props.onRealm}
         onVoidState={props.onVoidState}

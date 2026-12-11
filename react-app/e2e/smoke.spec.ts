@@ -57,6 +57,9 @@ test('Núcleo 257 seleciona outro operador e entra na arena', async ({ page }) =
 })
 
 test('Primeverse Online informa indisponibilidade e permite voltar', async ({ page }) => {
+  // O backoff de reconexão sozinho soma ~15 s e a cena do Nexus é pesada no
+  // render por software do CI; 30 s padrão ficava no limite no desktop.
+  test.setTimeout(60_000)
   // Close every attempted socket, including retries, without relying on a real backend.
   await page.routeWebSocket('**/api/primeverse', socket => socket.close({ code: 1013, reason: 'Backend indisponível no smoke test' }))
   await page.goto('/jogos/primeverse-online')

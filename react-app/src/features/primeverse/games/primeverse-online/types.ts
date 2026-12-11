@@ -15,6 +15,8 @@ export interface AvatarRenderState {
   nickname: string
   appearance: OnlineAppearance
   emote: null | { kind: OnlineEmote; startedAt: number; durationMs?: number }
+  /** Pele e cabelo fixos, usados pelos moradores do Nexus. Jogadores derivam do apelido. */
+  tones?: { readonly skin: string; readonly hair: string }
 }
 
 export interface MovementInput {

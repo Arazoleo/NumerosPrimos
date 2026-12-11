@@ -62,6 +62,9 @@ export const VILLAGE_PATHS: readonly { readonly from: Vec3Tuple; readonly to: Ve
   { from: [0, 0, 20.2], to: [0, 0, 27], width: 1.9 },
 ]
 
+/** Fogueira da vila: acende ao entardecer e reúne os moradores à noite. */
+export const CAMPFIRE = { x: 9.6, z: 8.6, radius: 0.9, clearing: 3.4 } as const
+
 export interface VillageHouse {
   readonly x: number
   readonly z: number
@@ -128,6 +131,7 @@ export const VILLAGE_TREES: readonly VillageTree[] = (() => {
     && VILLAGE_PATHS.every((path) => distanceToSegment(x, z, path.from, path.to) > path.width / 2 + 1.4)
     && Object.values(PORTAL_ROUTES).every((portal) => portal.fromRealm !== 'nexus' || Math.hypot(x - portal.source[0], z - portal.source[2]) > 4.2)
     && trees.every((tree) => Math.hypot(x - tree.x, z - tree.z) > 3)
+    && Math.hypot(x - CAMPFIRE.x, z - CAMPFIRE.z) > CAMPFIRE.clearing + 2.2
   )
   for (let attempt = 0; attempt < 900 && trees.length < 46; attempt += 1) {
     const angle = random() * Math.PI * 2
@@ -145,6 +149,7 @@ export const CIRCLE_COLLIDERS: readonly CircleCollider[] = [
   { x: -21, z: -5, radius: 2.5 },
   { x: -18, z: -24, radius: 3.2 },
   { x: 0, z: -35, radius: 3.4 },
+  { x: CAMPFIRE.x, z: CAMPFIRE.z, radius: CAMPFIRE.radius },
   ...VILLAGE_HOUSES.map((house) => ({ x: house.x, z: house.z, radius: Math.max(house.width, house.depth) * 0.58 })),
   ...VILLAGE_TREES.map((tree) => ({ x: tree.x, z: tree.z, radius: 0.42 * tree.scale })),
 ]

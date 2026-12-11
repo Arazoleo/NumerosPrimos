@@ -88,6 +88,16 @@ Na entrada, o jogador personaliza seu explorador escolhendo:
 
 Cada energia possui uma animação visual única que pode ser testada antes de entrar. Os poderes são apresentados de forma educativa, explicando seus conceitos matemáticos em linguagem acessível para o público infantil. A personalização preserva a estrutura visual da landing page, estendendo apenas o card de entrada no canto direito.
 
+### Dia, noite, clima e moradores
+
+O Nexus tem relógio próprio: um dia inteiro dura 12 minutos e o clima (sol, nublado ou chuva) muda a cada 4 minutos, com transição suave. Tudo é calculado a partir do horário do aparelho (`atmosphere.ts`), então todos os jogadores da sala veem a mesma hora e o mesmo céu sem passar pelo servidor. O HUD mostra a hora e o clima no cartão de local.
+
+- **Céu e luz** (`scene/toon/Atmosphere.tsx`): gradiente, sol e lua crescente, estrelas que piscam, névoa e luzes mudam com a hora; nuvens descem e ficam cinza no tempo fechado; chuva cai em volta da câmera.
+- **Vila à noite:** postes acendem amarelos com halo e poça de luz no chão, janelas das casas acendem, vagalumes aparecem perto das árvores e a fogueira ao lado da praça (`CAMPFIRE` em `world.ts`) acende ao entardecer, com chamas, brasas e luz que tremula. Na chuva, postes e janelas também acendem.
+- **Moradores** (`villagers.ts` + `scene/Villagers.tsx`): Vó Fibonacci (padeira), Pescador Pi, Lia Crivo (jardineira), Guarda Módulo (carteiro) e Astrônoma Vega passeiam pelos caminhos, acenam para quem passa perto, abrem guarda-chuva na chuva e se reúnem em volta da fogueira à noite. Pressione `E` perto de um deles para conversar; as falas trazem curiosidades de matemática e mudam conforme é dia, noite ou chuva. A simulação dos moradores é local a cada navegador.
+
+Para testar uma hora ou clima específico, acrescente à URL `?hora=22` (de 0 a 24) e/ou `?clima=chuva` (`sol`, `nublado`, `chuva`). Os testes garantem que o relógio é determinístico, que as cores não dão saltos ao longo do dia e que nenhuma rota de morador atravessa casa, árvore ou marco.
+
 ### Nexus e expedições da sala
 
 - **Nexus Primo:** reúne presença, avatares, Códice de descobertas e o evento cooperativo da sequência prima.

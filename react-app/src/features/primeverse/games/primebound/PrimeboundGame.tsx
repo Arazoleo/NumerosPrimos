@@ -11,7 +11,8 @@ import { PRIMEBOUND_TRACK } from '../../audio/tracks'
 import { useAudioResource } from '../../audio/useAudioResource'
 import { useAudioPreferences } from '../../audio/audioPreferences'
 import VolumeControl from '../../ui/VolumeControl'
-import { usePrimeverseExpeditionParty } from '../primeverse-online/party/usePrimeverseExpeditionParty'
+import type { PrimeverseExpeditionParty } from '../primeverse-online/party/usePrimeverseExpeditionParty'
+import { COOP_STATE_INTERVAL_MS, coopAuthority } from '../primeverse-online/party/coopAuthority'
 import { decodePrimeboundPresence, encodePrimeboundPresence } from './primeboundPresence'
 import { stretchFactorForParty, stretchTileMap, stretchedGridIndex } from './primeboundMapStretch'
 import {
@@ -23,14 +24,16 @@ import {
   type PrimeBlessingId,
 } from './primeBlessings'
 import {
-  PRIMEBOUND_COOP_INTERVAL_MS,
-  decodePrimeboundCoopDamage,
+  coopEnemyKey,
+  decodePrimeboundCoopHits,
   decodePrimeboundCoopState,
-  electCoopHost,
-  encodePrimeboundCoopDamage,
+  encodePrimeboundCoopHits,
   encodePrimeboundCoopState,
+  enemyIdFromCoopKey,
   reinforcementCount,
   reinforcementOffsets,
+  type CoopEnemySnapshot,
+  type PrimeboundCoopHit,
 } from './primeboundCoop'
 import { usePrimeverseSession } from '../primeverse-online/session/PrimeverseSessionProvider'
 import { createPrimeboundSfx } from './primeboundAudio'
@@ -224,6 +227,8 @@ export interface PrimeboundRunResult {
 interface PrimeboundGameProps {
   readonly heroClassId: HeroClassId
   readonly paused: boolean
+  /** Joined by the page, so the run exists before class selection and films end. */
+  readonly party: PrimeverseExpeditionParty
   readonly onPauseChange: (paused: boolean) => void
   readonly onExitToClassSelect: () => void
   readonly onVictory: (result: PrimeboundRunResult) => void
@@ -280,6 +285,8 @@ const TECHNIQUE_SLOT_BY_ID: Readonly<Record<PrimeTechniqueId, '1' | '2' | '3'>> 
 
 interface EnemyState {
   id: PrimeboundEnemyId
+  /** Identity on the wire: reinforcements share `id`, never this. */
+  coopKey: string
   kind: EnemyKind
   x: number
   y: number
@@ -743,13 +750,14 @@ function enemyKindFor(id: PrimeboundEnemyId): EnemyKind {
   return 'crawler'
 }
 
-function createEnemyState(id: PrimeboundEnemyId): EnemyState {
+function createEnemyState(id: PrimeboundEnemyId, copy: string | number = 0): EnemyState {
   const definition = PRIMEBOUND_ENEMIES[id]
   const position = gridToWorld(definition.position)
   const stats = enemyStats(id)
   const isEncounterBoss = definition.encounterRank !== 'minion'
   return {
     id,
+    coopKey: coopEnemyKey(id, copy),
     kind: isEncounterBoss ? 'guardian' : enemyKindFor(id),
     x: position.x,
     y: position.y,
@@ -824,9 +832,17 @@ function createAreaEnemies(
   const reinforced = [...base]
   for (const enemy of base) {
     if (PRIMEBOUND_ENEMIES[enemy.id].encounterRank !== 'minion') continue
-    for (const offset of reinforcementOffsets(copies)) {
-      reinforced.push({ ...createEnemyState(enemy.id), x: enemy.x + offset.x, y: enemy.y + offset.y })
-    }
+    reinforcementOffsets(copies).forEach((offset, index) => {
+      reinforced.push({
+        ...createEnemyState(enemy.id, index + 1),
+        // Same scaling as the original, which runes made tougher and quicker.
+        hp: enemy.hp,
+        maxHp: enemy.maxHp,
+        speed: enemy.speed,
+        x: enemy.x + offset.x,
+        y: enemy.y + offset.y,
+      })
+    })
   }
   return reinforced
 }
@@ -7829,6 +7845,83 @@ export interface PrimeboundPeerGhost {
   readonly y: number
 }
 
+interface CoopMirrorTarget {
+  x: number
+  y: number
+  /** Last hp I know the owner to have, minus what I already reported. */
+  hp: number
+}
+
+interface CoopMirror {
+  readonly areaId: PrimeboundAreaId
+  readonly targets: Map<string, CoopMirrorTarget>
+}
+
+/** How long a creature I finished off stays gone while the owner confirms it. */
+const COOP_KILL_CONFIRM_MS = 1_500
+
+/** Makes the local creatures match the ones the area's owner is simulating. */
+function applyCoopEnemies(
+  state: EngineState,
+  mirror: CoopMirror,
+  shared: readonly CoopEnemySnapshot[],
+  finished: Map<string, number>,
+  nowMs: number,
+): void {
+  const size = worldSize(state.areaId)
+  const alive = new Set<string>()
+  for (const snapshot of shared) {
+    alive.add(snapshot.key)
+    const finishedAt = finished.get(snapshot.key)
+    if (finishedAt !== undefined && nowMs - finishedAt < COOP_KILL_CONFIRM_MS) continue
+    finished.delete(snapshot.key)
+    const x = snapshot.x * size.x
+    const y = snapshot.y * size.y
+    let local = state.enemies.find((enemy) => enemy.coopKey === snapshot.key)
+    if (!local) {
+      const id = enemyIdFromCoopKey(snapshot.key)
+      if (!Object.prototype.hasOwnProperty.call(PRIMEBOUND_ENEMIES, id)) continue
+      local = { ...createEnemyState(id as PrimeboundEnemyId), coopKey: snapshot.key, x, y }
+      state.enemies.push(local)
+    }
+    local.hp = snapshot.hp
+    local.maxHp = snapshot.maxHp
+    local.awake = snapshot.awake
+    mirror.targets.set(snapshot.key, { x, y, hp: snapshot.hp })
+  }
+  for (const key of finished.keys()) {
+    if (!alive.has(key)) finished.delete(key)
+  }
+  // Gone from the owner's world means defeated: my own run gets the credit too,
+  // otherwise the region's gate would stay shut for me.
+  for (const enemy of state.enemies) {
+    if (alive.has(enemy.coopKey)) continue
+    enemy.hp = 0
+    mirror.targets.delete(enemy.coopKey)
+  }
+}
+
+/** Eases mirrored creatures towards their last known spot, once per frame. */
+function followCoopMirror(state: EngineState, mirror: CoopMirror, deltaSeconds: number): void {
+  const ease = 1 - Math.exp(-deltaSeconds * 13)
+  for (const enemy of state.enemies) {
+    const target = mirror.targets.get(enemy.coopKey)
+    if (!target) continue
+    const snap = Math.hypot(target.x - enemy.x, target.y - enemy.y) > 96
+    enemy.x += (target.x - enemy.x) * (snap ? 1 : ease)
+    enemy.y += (target.y - enemy.y) * (snap ? 1 : ease)
+  }
+}
+
+/** In a party each creature chases whoever is closest, not only its owner. */
+function nearestHero(enemy: Vec2, player: Vec2, peers: readonly PrimeboundPeerGhost[]): Vec2 {
+  let nearest = player
+  for (const peer of peers) {
+    if (distance(peer, enemy) < distance(nearest, enemy)) nearest = peer
+  }
+  return nearest
+}
+
 /**
  * Draws a party member as a translucent pixel ghost with their name. Peers are
  * presence, not physics: they collide with nothing and threaten nothing.
@@ -8649,6 +8742,7 @@ function UltimateQteOverlay({
 export default function PrimeboundGame({
   heroClassId,
   paused,
+  party,
   onPauseChange,
   onExitToClassSelect,
   onVictory,
@@ -8661,7 +8755,12 @@ export default function PrimeboundGame({
   const storySkipButtonRef = useRef<HTMLButtonElement>(null)
   const dialogueButtonRef = useRef<HTMLButtonElement>(null)
   const portraitExitButtonRef = useRef<HTMLButtonElement>(null)
-  const [engine] = useState(() => createEngine(heroClassId))
+  const partySize = Math.max(1, party.members.length)
+  const [engine] = useState(() => {
+    // The first area spawns here: it must already know how many are playing.
+    setPrimeboundOnlinePartySize(partySize)
+    return createEngine(heroClassId)
+  })
   const engineRef = useRef<EngineState>(engine)
   const keysRef = useRef(new Set<string>())
   const touchDirectionsRef = useRef(new Set<Direction>())
@@ -8721,27 +8820,20 @@ export default function PrimeboundGame({
   }, [hud.cooldowns, speakHeroCue])
 
   const getMusic = useAudioResource(() => createMusicDirector(PRIMEBOUND_TRACK))
-  const party = usePrimeverseExpeditionParty('primebound')
   const { client: onlineClient, snapshot: onlineSnapshot } = usePrimeverseSession()
+  const partyRef = useRef(party)
+  partyRef.current = party
+  const coopRef = useRef({ client: onlineClient, playerId: onlineSnapshot.playerId })
+  coopRef.current = { client: onlineClient, playerId: onlineSnapshot.playerId }
   const peerGhostsRef = useRef<readonly PrimeboundPeerGhost[]>([])
-  const lastPresenceSentAt = useRef(0)
-  const lastCoopSentAt = useRef(0)
-  const appliedCoopSeq = useRef(-1)
-  /** hp per enemy id at the last host packet, to measure the guest's own damage. */
-  const coopHpShadow = useRef(new Map<string, number>())
-  const coopRef = useRef({ client: onlineClient, snapshot: onlineSnapshot })
-  coopRef.current = { client: onlineClient, snapshot: onlineSnapshot }
+  const lastFrameAtRef = useRef(0)
+  /** Live only while a friend simulates this area and I mirror their creatures. */
+  const mirrorRef = useRef<CoopMirror | null>(null)
 
   useEffect(() => {
-    const inRun = onlineSnapshot.activityId === 'primebound' && onlineSnapshot.runId !== null
-    const partySize = inRun
-      ? 1 + onlineSnapshot.players
-        .filter((peer) => peer.activityId === 'primebound' && peer.runId === onlineSnapshot.runId)
-        .length
-      : 1
     setPrimeboundOnlinePartySize(partySize)
     return () => setPrimeboundOnlinePartySize(1)
-  }, [onlineSnapshot.activityId, onlineSnapshot.players, onlineSnapshot.runId])
+  }, [partySize])
   const getSfx = useAudioResource(createPrimeboundSfx)
   const [portraitNoticeVisible, setPortraitNoticeVisible] = useState(false)
   const [reducedMotion, setReducedMotion] = useState(
@@ -8846,96 +8938,119 @@ export default function PrimeboundGame({
     hud.ultimateQte,
   ])
 
-  // Online presence: every ~140 ms the hero's pixel position is projected onto
-  // the shared plane, and party members in the same area come back as ghosts.
+  // Online: my pose and my area go out on a timer. Friends and mirrored creatures
+  // are drawn from the render loop, so they move at the screen's rate, not the network's.
   useEffect(() => {
-    const timer = window.setInterval(() => {
+    let lastStateAt = 0
+    let simulating = false
+    let appliedPacketAt = 0
+    /** Creatures I finished off that the owner has not confirmed yet. */
+    const finished = new Map<string, number>()
+
+    const tick = () => {
       const state = engineRef.current
-      if (!state || pausedRef.current) return
       const nowMs = performance.now()
-      if (nowMs - lastPresenceSentAt.current < 140) return
-      lastPresenceSentAt.current = nowMs
-      const [px, py, pz] = encodePrimeboundPresence(state.areaId, state.player.x, state.player.y)
-      party.sendTransform([px, py, pz], 0, 'walk')
+      const size = worldSize(state.areaId)
+      partyRef.current.sendTransform(
+        encodePrimeboundPresence(state.areaId, state.player.x, state.player.y, size),
+        0,
+        'walk',
+      )
 
-      const ghosts: PrimeboundPeerGhost[] = []
-      for (const peer of party.peers) {
-        const sampled = party.sampleRemote(peer.id)
-        if (!sampled) continue
-        const decoded = decodePrimeboundPresence({ x: sampled.position[0], z: sampled.position[2] })
-        if (decoded.areaId !== state.areaId) continue
-        ghosts.push({ id: peer.id, nickname: peer.nickname, x: decoded.x, y: decoded.y })
+      const { client, playerId } = coopRef.current
+      const peers = partyRef.current.peers
+      if (!client || !playerId || peers.length === 0) {
+        simulating = false
+        mirrorRef.current = null
+        return
       }
-      peerGhostsRef.current = ghosts
 
-      // ------------------------------------------------------------- co-op
-      const { client, snapshot: online } = coopRef.current
-      const inRun = client && online.playerId
-        && online.activityId === 'primebound' && online.runId !== null
-      const runPeerIds = inRun
-        ? online.players
-          .filter((peer) => peer.activityId === 'primebound' && peer.runId === online.runId)
-          .map((peer) => peer.id)
-        : []
-      if (!inRun || runPeerIds.length === 0) return
-      const hostId = electCoopHost([online.playerId as string, ...runPeerIds])
+      const active = !pausedRef.current && !orientationBlockedRef.current && !dialogueRef.current
+        && !state.ended && !state.storyCutscene && !state.cinematic && !state.transformationIntro
+        && nowMs - lastFrameAtRef.current < 500
+      const packets = client.getPartyStates()
+      const states = new Map(peers.flatMap((peer) => {
+        const packet = packets.get(peer.id)
+        const shared = packet ? decodePrimeboundCoopState(packet.data) : null
+        return packet && shared ? [[peer.id, { packet, shared }] as const] : []
+      }))
+      const ownerId = coopAuthority(
+        { id: playerId, zone: state.areaId, active, simulating },
+        [...states].map(([id, { packet, shared }]) => ({
+          id,
+          zone: shared.areaId,
+          active: shared.active,
+          simulating: shared.enemies !== null,
+          receivedAtMs: packet.receivedAtMs,
+        })),
+        nowMs,
+      )
+      simulating = ownerId === playerId
 
-      if (hostId === online.playerId) {
-        // Host: my creatures are the creatures. Damage reported by friends lands here.
-        for (const raw of client.consumePartyActions()) {
-          const damage = decodePrimeboundCoopDamage(raw.data)
-          if (!damage) continue
-          const target = state.enemies.find((enemy) => enemy.id === damage.enemyId && enemy.hp > 0)
-          if (target) {
-            target.hp = Math.max(0, target.hp - damage.amount)
+      const actions = client.consumePartyActions()
+      if (simulating) {
+        mirrorRef.current = null
+        finished.clear()
+        for (const action of actions) {
+          const report = decodePrimeboundCoopHits(action.data)
+          if (!report || report.areaId !== state.areaId) continue
+          for (const hit of report.hits) {
+            const target = state.enemies.find((enemy) => enemy.coopKey === hit.key && enemy.hp > 0)
+            if (!target) continue
+            target.hp = Math.max(0, target.hp - hit.amount)
             target.flashUntilMs = state.elapsedMs + 130
           }
         }
-        if (nowMs - lastCoopSentAt.current >= PRIMEBOUND_COOP_INTERVAL_MS) {
-          lastCoopSentAt.current = nowMs
-          client.sendPartyState(encodePrimeboundCoopState({
-            areaId: state.areaId,
-            enemies: state.enemies.map((enemy) => ({
-              id: enemy.id, x: enemy.x, y: enemy.y, hp: enemy.hp, awake: enemy.awake,
-            })),
-          }))
+      } else if (ownerId !== null) {
+        const mirror = mirrorRef.current?.areaId === state.areaId
+          ? mirrorRef.current
+          : { areaId: state.areaId, targets: new Map<string, CoopMirrorTarget>() }
+        mirrorRef.current = mirror
+
+        // Whatever my engine took off a creature since the last look was my doing.
+        const hits: PrimeboundCoopHit[] = []
+        for (const [key, target] of mirror.targets) {
+          const local = state.enemies.find((enemy) => enemy.coopKey === key && enemy.hp > 0)
+          const remaining = local?.hp ?? 0
+          if (remaining < target.hp) {
+            hits.push({ key, amount: target.hp - remaining })
+            target.hp = remaining
+          }
+          if (!local) {
+            finished.set(key, nowMs)
+            mirror.targets.delete(key)
+          }
         }
-        return
+        if (hits.length > 0) client.sendPartyAction(encodePrimeboundCoopHits(state.areaId, hits))
+
+        const owner = states.get(ownerId)
+        if (owner?.shared.enemies && owner.packet.serverTime !== appliedPacketAt) {
+          appliedPacketAt = owner.packet.serverTime
+          applyCoopEnemies(state, mirror, owner.shared.enemies, finished, nowMs)
+        }
       }
 
-      // Guest: replicate the host's area when we share it; report our own hits.
-      const packet = online.partyState
-      if (!packet || packet.fromId !== hostId || packet.seq === appliedCoopSeq.current) return
-      appliedCoopSeq.current = packet.seq
-      const shared = decodePrimeboundCoopState(packet.data)
-      if (!shared || shared.areaId !== state.areaId) {
-        coopHpShadow.current.clear()
-        return
-      }
-      const seen = new Set<string>()
-      for (const replicated of shared.enemies) {
-        seen.add(replicated.id)
-        const local = state.enemies.find((enemy) => enemy.id === replicated.id)
-        if (!local) continue
-        const shadow = coopHpShadow.current.get(replicated.id)
-        if (shadow !== undefined && local.hp < shadow) {
-          // Whatever my engine subtracted since the last packet was my damage.
-          client.sendPartyAction(encodePrimeboundCoopDamage({
-            kind: 'damage', enemyId: replicated.id, amount: shadow - local.hp,
+      if (nowMs - lastStateAt < COOP_STATE_INTERVAL_MS) return
+      lastStateAt = nowMs
+      client.sendPartyState(encodePrimeboundCoopState({
+        areaId: state.areaId,
+        active,
+        enemies: simulating
+          ? state.enemies.filter((enemy) => enemy.hp > 0).map((enemy) => ({
+            key: enemy.coopKey,
+            x: enemy.x / size.x,
+            y: enemy.y / size.y,
+            hp: enemy.hp,
+            maxHp: enemy.maxHp,
+            awake: enemy.awake,
           }))
-        }
-        local.x = replicated.x
-        local.y = replicated.y
-        local.hp = replicated.hp
-        local.awake = replicated.awake
-        coopHpShadow.current.set(replicated.id, replicated.hp)
-      }
-      for (const key of [...coopHpShadow.current.keys()]) {
-        if (!seen.has(key)) coopHpShadow.current.delete(key)
-      }
-    }, 70)
+          : null,
+      }))
+    }
+    // Finer than the send intervals, which round up to the next tick.
+    const timer = window.setInterval(tick, 16)
     return () => window.clearInterval(timer)
-  }, [party])
+  }, [])
 
   const showDialogue = useCallback((lines: readonly PrimeboundDialogueLine[], after?: () => void) => {
     keysRef.current.clear()
@@ -10476,11 +10591,13 @@ export default function PrimeboundGame({
         state.spellZones = activeZones
       }
 
+      const mirrored = mirrorRef.current?.areaId === state.areaId
+      if (mirrorRef.current && mirrored) followCoopMirror(state, mirrorRef.current, deltaSeconds)
+
       for (const enemy of state.enemies) {
         if (enemy.hp <= 0 || !enemy.awake) continue
         if (state.cinematic) continue
         const definition = PRIMEBOUND_ENEMIES[enemy.id]
-        const toPlayer = normalizeMovement({ x: player.x - enemy.x, y: player.y - enemy.y })
         const playerDistance = distance(player, enemy)
         const controllingZone = state.spellZones.find((zone) =>
           (
@@ -10498,7 +10615,7 @@ export default function PrimeboundGame({
             x: controllingZone.x - enemy.x,
             y: controllingZone.y - enemy.y,
           })
-          moveWithCollision(
+          if (!mirrored) moveWithCollision(
             state.areaId,
             enemy,
             enemy.radius,
@@ -10581,18 +10698,22 @@ export default function PrimeboundGame({
           }
         }
 
-        if (!enemy.intent) {
+        // A mirrored creature walks where its owner says; here it only fights me.
+        if (!enemy.intent && !mirrored) {
+          const quarry = nearestHero(enemy, player, peerGhostsRef.current)
+          const quarryDistance = distance(quarry, enemy)
+          const toQuarry = normalizeMovement({ x: quarry.x - enemy.x, y: quarry.y - enemy.y })
           if (enemy.kind === 'caster') {
-            const retreat = playerDistance < 68 ? -1 : playerDistance > 112 ? .65 : 0
-            moveWithCollision(state.areaId, enemy, enemy.radius, toPlayer.x * enemyMoveSpeed * retreat * deltaSeconds, toPlayer.y * enemyMoveSpeed * retreat * deltaSeconds)
+            const retreat = quarryDistance < 68 ? -1 : quarryDistance > 112 ? .65 : 0
+            moveWithCollision(state.areaId, enemy, enemy.radius, toQuarry.x * enemyMoveSpeed * retreat * deltaSeconds, toQuarry.y * enemyMoveSpeed * retreat * deltaSeconds)
           } else if (enemy.kind === 'guardian') {
-            const bossApproach = playerDistance > 90 ? .72 : playerDistance < 54 ? -.42 : 0
-            moveWithCollision(state.areaId, enemy, enemy.radius, toPlayer.x * enemyMoveSpeed * bossApproach * deltaSeconds, toPlayer.y * enemyMoveSpeed * bossApproach * deltaSeconds)
+            const bossApproach = quarryDistance > 90 ? .72 : quarryDistance < 54 ? -.42 : 0
+            moveWithCollision(state.areaId, enemy, enemy.radius, toQuarry.x * enemyMoveSpeed * bossApproach * deltaSeconds, toQuarry.y * enemyMoveSpeed * bossApproach * deltaSeconds)
           } else if (enemy.kind === 'charger' && state.elapsedMs - enemy.lastActionAtMs < 480) {
             const slowMultiplier = controllingZone ? .48 : 1
             moveWithCollision(state.areaId, enemy, enemy.radius, enemy.vx * slowMultiplier * deltaSeconds, enemy.vy * slowMultiplier * deltaSeconds)
-          } else if (playerDistance < 194) {
-            moveWithCollision(state.areaId, enemy, enemy.radius, toPlayer.x * enemyMoveSpeed * deltaSeconds, toPlayer.y * enemyMoveSpeed * deltaSeconds)
+          } else if (quarryDistance < 194) {
+            moveWithCollision(state.areaId, enemy, enemy.radius, toQuarry.x * enemyMoveSpeed * deltaSeconds, toQuarry.y * enemyMoveSpeed * deltaSeconds)
           }
         }
 
@@ -10666,7 +10787,8 @@ export default function PrimeboundGame({
       let activeMinionCount = state.enemies.filter((enemy) =>
         enemy.hp > 0 && PRIMEBOUND_ENEMIES[enemy.id].encounterRank === 'minion',
       ).length
-      if (shouldScheduleStageReinforcement(stageEncounter, activeMinionCount)) {
+      // Waves and guardians belong to whoever simulates the area.
+      if (!mirrored && shouldScheduleStageReinforcement(stageEncounter, activeMinionCount)) {
         stageEncounter = scheduleStageReinforcement(
           stageEncounter,
           state.stageClockMs,
@@ -10674,7 +10796,7 @@ export default function PrimeboundGame({
         )
         updateStageEncounter(state, stageEncounter)
       }
-      if (isStageReinforcementReady(stageEncounter, state.stageClockMs)) {
+      if (!mirrored && isStageReinforcementReady(stageEncounter, state.stageClockMs)) {
         const minionIds = areaEnemyIdsByRank(state.areaId, 'minion')
         const livingIds = new Set(state.enemies.filter((enemy) => enemy.hp > 0).map((enemy) => enemy.id))
         const reinforcementId = minionIds.find((enemyId) => !livingIds.has(enemyId))
@@ -10682,7 +10804,7 @@ export default function PrimeboundGame({
           state.progress.defeatedEnemyIds = state.progress.defeatedEnemyIds.filter(
             (enemyId) => enemyId !== reinforcementId,
           )
-          const reinforcement = createEnemyState(reinforcementId)
+          const reinforcement = createEnemyState(reinforcementId, `r${Math.round(state.elapsedMs)}`)
           reinforcement.stunnedUntilMs = state.elapsedMs + 620
           state.enemies.push(reinforcement)
           stageEncounter = deployStageReinforcement(stageEncounter)
@@ -10710,7 +10832,7 @@ export default function PrimeboundGame({
       activeMinionCount = state.enemies.filter((enemy) =>
         enemy.hp > 0 && PRIMEBOUND_ENEMIES[enemy.id].encounterRank === 'minion',
       ).length
-      const stageGuardianReady = canAwakenStageGuardian(
+      const stageGuardianReady = !mirrored && canAwakenStageGuardian(
         stageEncounter,
         activeMinionCount,
       )
@@ -10726,7 +10848,7 @@ export default function PrimeboundGame({
       }
 
       const sleepingBoss = state.enemies.find((enemy) => enemy.id === 'composite-sentinel' && !enemy.awake)
-      if (sleepingBoss && canChallengeCompositeSentinel(progressView(state))) {
+      if (!mirrored && sleepingBoss && canChallengeCompositeSentinel(progressView(state))) {
         queueStoryCutscene(state, GUARDIAN_REVEAL_CUTSCENE_IDS['prime-sanctuary'])
       }
 
@@ -10901,11 +11023,26 @@ export default function PrimeboundGame({
       if (state.callout && state.callout.untilMs <= state.elapsedMs) state.callout = null
     }
 
+    const samplePeerGhosts = (areaId: PrimeboundAreaId): readonly PrimeboundPeerGhost[] => (
+      partyRef.current.peers.flatMap((peer) => {
+        const sampled = partyRef.current.sampleRemote(peer.id)
+        if (!sampled) return []
+        const decoded = decodePrimeboundPresence(
+          { x: sampled.position[0], z: sampled.position[2] },
+          worldSize,
+        )
+        if (decoded.areaId !== areaId) return []
+        return [{ id: peer.id, nickname: peer.nickname, x: decoded.x, y: decoded.y }]
+      })
+    )
+
     const frame = (time: number) => {
       const state = engineRef.current
       const clockDeltaSeconds = Math.max(0, (time - previousTime) / 1_000)
       const deltaSeconds = Math.min(0.034, clockDeltaSeconds)
       previousTime = time
+      lastFrameAtRef.current = performance.now()
+      peerGhostsRef.current = samplePeerGhosts(state.areaId)
       const active = !pausedRef.current && !orientationBlockedRef.current && !dialogueRef.current && !state.ended
       if (active) update(state, deltaSeconds, clockDeltaSeconds)
       if (active || !idleFrameDrawn) {

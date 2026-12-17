@@ -134,6 +134,7 @@ const CATACOMBS_LEVEL_LANDINGS = Object.freeze([
   Object.freeze({ center: Object.freeze({ x: 0, y: 0, z: 24 }), radius: 2 }),
   Object.freeze({ center: Object.freeze({ x: 0, y: 0, z: 26 }), radius: 2 }),
   Object.freeze({ center: Object.freeze({ x: 0, y: 0, z: 27 }), radius: 2 }),
+  Object.freeze({ center: Object.freeze({ x: 0, y: 0, z: 30 }), radius: 2 }),
   Object.freeze({ center: Object.freeze({ x: 0, y: 0, z: 20 }), radius: 2 }),
 ] as const satisfies readonly ActivityMovementLanding[])
 
@@ -217,21 +218,29 @@ export const ACTIVITY_MOVEMENT_PROFILES = Object.freeze({
     discontinuityLandings: NUCLEUS_RESPAWN_LANDINGS,
   }),
   primebound: Object.freeze({
-    // 72 px/s walk and roughly 3x dash, divided by the 24 px/unit presence scale.
-    maxWalkSpeed: 3.4,
-    maxRunSpeed: 9.5,
+    // Each area is normalised into a 20x40 slot, so one walked pixel is worth far
+    // more units vertically: 72 px/s reaches 8.2 u/s and a 188 px/s dash 21 u/s,
+    // before class and blessing multipliers. Combat is not judged from here.
+    maxWalkSpeed: 45,
+    maxRunSpeed: 45,
     maxJumpSpeed: 4,
     maxFallSpeed: 8,
-    maxPositionDelta: 11,
-    horizontalGraceDistance: 0.4,
+    maxPositionDelta: 22,
+    horizontalGraceDistance: 2,
     verticalGraceDistance: 0.5,
-    // Area gates teleport across the map; each region entrance is a landing.
-    maxDiscontinuityDistance: 220,
-    discontinuityCooldownMs: 2_500,
+    // Area gates teleport between slots, up to the full width of the presence plane.
+    maxDiscontinuityDistance: 330,
+    discontinuityCooldownMs: 400,
   }),
 } as const satisfies Readonly<Record<ActivityId, ActivityMovementProfile>>)
 
-const RUN_ID_PATTERN = /^run:([a-zA-Z0-9_-]{1,64}):(ulam-rift|euclid-siege|sieve-catacombs|nucleus-257)$/
+/**
+ * Derived from the activity list on purpose: a hand-written copy once missed
+ * `primebound`, and every client silently rejected that game's runs.
+ */
+const RUN_ID_PATTERN = new RegExp(
+  `^run:([a-zA-Z0-9_-]{1,64}):(${ACTIVITY_IDS.filter((id) => id !== 'nexus').join('|')})$`,
+)
 const ROOM_ID_PATTERN = /^[a-zA-Z0-9_-]{1,64}$/
 
 export function isActivityId(value: unknown): value is ActivityId {

@@ -156,11 +156,11 @@ export class SnapshotBuffer {
   }
 
   /** Sample with local time already translated onto the server clock. */
-  sample(serverNowMs: number): InterpolatedTransform | null {
+  sample(serverNowMs: number, bufferMs = this.bufferMs): InterpolatedTransform | null {
     assertFinite(serverNowMs, 'serverNowMs')
     if (this.#snapshots.length === 0) return null
 
-    const sampledAt = serverNowMs - this.bufferMs
+    const sampledAt = serverNowMs - bufferMs
     const oldest = this.#snapshots[0]
     if (sampledAt <= oldest.serverTime || this.#snapshots.length === 1) {
       return { ...copySnapshot(oldest), sampledAt }

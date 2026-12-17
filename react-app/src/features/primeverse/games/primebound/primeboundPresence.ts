@@ -37,9 +37,10 @@ export function encodePrimeboundPresence(
   areaId: PrimeboundAreaId,
   x: number,
   y: number,
+  /** World size in pixels; online parties play on stretched maps. */
+  size = areaSize(areaId),
 ): readonly [number, number, number] {
   const index = Math.max(0, PRIMEBOUND_AREA_ORDER.indexOf(areaId))
-  const size = areaSize(areaId)
   return [
     index * PRESENCE_SLOT + clamp01(x / size.x) * PRESENCE_WINDOW,
     0,
@@ -55,11 +56,12 @@ export interface DecodedPresence {
 
 export function decodePrimeboundPresence(
   position: { readonly x: number; readonly z: number },
+  sizeOf: (areaId: PrimeboundAreaId) => { readonly x: number; readonly y: number } = areaSize,
 ): DecodedPresence {
   const index = Math.floor(position.x / PRESENCE_SLOT)
   const areaId = PRIMEBOUND_AREA_ORDER[index] ?? null
   if (!areaId) return { areaId: null, x: 0, y: 0 }
-  const size = areaSize(areaId)
+  const size = sizeOf(areaId)
   const fractionX = clamp01((position.x - index * PRESENCE_SLOT) / PRESENCE_WINDOW)
   const fractionY = clamp01(position.z / PRESENCE_DEPTH)
   return { areaId, x: fractionX * size.x, y: fractionY * size.y }

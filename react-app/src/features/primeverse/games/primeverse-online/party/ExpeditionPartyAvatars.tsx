@@ -37,7 +37,7 @@ function HolographicRemoteAvatar({
   const lastPosition = useRef(new THREE.Vector3())
   const hasSample = useRef(false)
 
-  useFrame(({ clock }, delta) => {
+  useFrame(({ camera, clock }, delta) => {
     if (!root.current) return
     const sample = sampleRemote(peer.id)
     if (!sample) {
@@ -53,6 +53,12 @@ function HolographicRemoteAvatar({
       root.current.position.lerp(target, 1 - Math.exp(-delta * 18))
     }
     lastPosition.current.copy(target)
+    // Everyone spawns on the same spot: in first person that puts the camera inside
+    // a friend's body, filling the screen with the back of their core.
+    root.current.visible = Math.hypot(
+      camera.position.x - root.current.position.x,
+      camera.position.z - root.current.position.z,
+    ) > 1.1
 
     let yawDelta = sample.yaw - root.current.rotation.y
     while (yawDelta > Math.PI) yawDelta -= Math.PI * 2

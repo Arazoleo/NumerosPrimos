@@ -410,8 +410,8 @@ const LEVEL_WORLDS: readonly CatacombsLevelWorld[] = Object.freeze([
       { x: 0, z: -84, color: '#3b9ca9', intensity: 2.4, height: 3.6 },
     ],
     palette: {
-      floor: '#14343a', floorEmissive: '#1d5f66', wall: '#2b5f66', wallEmissive: '#17454c',
-      ceiling: '#123036', ceilingEmissive: '#0e2d33', accent: '#6ef0e4', danger: '#8c2f3a', haze: '#08282d',
+      floor: '#1c424a', floorEmissive: '#1d5f66', wall: '#38767e', wallEmissive: '#17454c',
+      ceiling: '#1d464f', ceilingEmissive: '#0e2d33', accent: '#6ef0e4', danger: '#8c2f3a', haze: '#08282d',
     },
   }),
   defineWorld({
@@ -502,8 +502,8 @@ const LEVEL_WORLDS: readonly CatacombsLevelWorld[] = Object.freeze([
       { x: 24, z: -44, color: '#7b3340', intensity: 2.1, height: 3.2 },
     ],
     palette: {
-      floor: '#271118', floorEmissive: '#3f1420', wall: '#40262a', wallEmissive: '#38131c',
-      ceiling: '#1c1014', ceilingEmissive: '#2a0b13', accent: '#e1a876', danger: '#d13b52', haze: '#1d0911',
+      floor: '#46232e', floorEmissive: '#3f1420', wall: '#6e454b', wallEmissive: '#38131c',
+      ceiling: '#3c252d', ceilingEmissive: '#2a0b13', accent: '#e1a876', danger: '#d13b52', haze: '#1d0911',
     },
   }),
   defineWorld({
@@ -598,8 +598,8 @@ const LEVEL_WORLDS: readonly CatacombsLevelWorld[] = Object.freeze([
       { x: 27, z: -45, color: '#6b3439', intensity: 3.3, height: 3.2 },
     ],
     palette: {
-      floor: '#0a1813', floorEmissive: '#123326', wall: '#0b1914', wallEmissive: '#173528',
-      ceiling: '#050b08', ceilingEmissive: '#0b1711', accent: '#71f29f', danger: '#b32e43', haze: '#04100c',
+      floor: '#25453a', floorEmissive: '#123326', wall: '#27483c', wallEmissive: '#173528',
+      ceiling: '#1b2b23', ceilingEmissive: '#0b1711', accent: '#71f29f', danger: '#b32e43', haze: '#04100c',
     },
   }),
   defineWorld({
@@ -687,8 +687,8 @@ const LEVEL_WORLDS: readonly CatacombsLevelWorld[] = Object.freeze([
       { x: 24, z: -44, color: '#ffb08c', intensity: 2.6, height: 3.4 },
     ],
     palette: {
-      floor: '#231314', floorEmissive: '#43191a', wall: '#3a1e1d', wallEmissive: '#5b2019',
-      ceiling: '#1d1112', ceilingEmissive: '#3a1512', accent: '#ff8f6a', danger: '#ff3b21', haze: '#210608',
+      floor: '#482c2e', floorEmissive: '#43191a', wall: '#6f3f3d', wallEmissive: '#5b2019',
+      ceiling: '#452d2f', ceilingEmissive: '#3a1512', accent: '#ff8f6a', danger: '#ff3b21', haze: '#210608',
     },
   }),
   defineWorld({
@@ -776,8 +776,8 @@ const LEVEL_WORLDS: readonly CatacombsLevelWorld[] = Object.freeze([
       { x: 0, z: -40, color: '#cfefff', intensity: 2.7, height: 3 },
     ],
     palette: {
-      floor: '#0e2029', floorEmissive: '#16414f', wall: '#183340', wallEmissive: '#1d4b5e',
-      ceiling: '#0b1a21', ceilingEmissive: '#12323f', accent: '#bfe6ff', danger: '#4fd4ff', haze: '#061a26',
+      floor: '#224050', floorEmissive: '#16414f', wall: '#336177', wallEmissive: '#1d4b5e',
+      ceiling: '#203d4b', ceilingEmissive: '#12323f', accent: '#bfe6ff', danger: '#4fd4ff', haze: '#061a26',
     },
   }),
 ])

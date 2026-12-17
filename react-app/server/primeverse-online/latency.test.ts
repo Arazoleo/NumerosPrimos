@@ -180,6 +180,28 @@ describe('Expedition lobbies across runtimes', () => {
     expect(bystander.packets.some((packet) => packet.type.startsWith('lobby_'))).toBe(false)
   })
 
+  it('takes a party into the same Primebound run and delivers every hit of a burst', async () => {
+    const runtime = await startRuntime(new MemoryPrimeverseStore(), 'primebound')
+    const host = await TestPlayer.join(runtime, 'Ada')
+    const guest = await TestPlayer.join(runtime, 'Gauss')
+    host.send({ type: 'lobby_create', activityId: 'primebound' })
+    const { lobby } = await host.next('lobby_state')
+    guest.send({ type: 'lobby_join', code: lobby.code })
+    guest.send({ type: 'lobby_ready', ready: true })
+    await host.next('lobby_state', (packet) => packet.lobby.canLaunch)
+    host.send({ type: 'lobby_launch' })
+    const { runId } = await host.next('lobby_launched')
+    for (const player of [host, guest]) {
+      player.send({ type: 'change_activity', activityId: 'primebound', portalId: 'portal-primebound' })
+      const changed = await player.next('activity_changed', (packet) => packet.playerId === player.id)
+      expect(changed.runId).toBe(runId)
+    }
+    for (let seq = 1; seq <= 6; seq += 1) {
+      guest.send({ type: 'party_action', runId: runId as never, seq, data: { seq } })
+    }
+    for (let seq = 1; seq <= 6; seq += 1) await host.next('party_action', (packet) => packet.seq === seq)
+  })
+
   it('answers a wrong code without dropping the connection', async () => {
     const ada = await TestPlayer.join(await startRuntime(new MemoryPrimeverseStore(), 'wrong-code'), 'Ada')
     ada.send({ type: 'lobby_join', code: 'ZZZZ' })

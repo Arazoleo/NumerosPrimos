@@ -141,6 +141,23 @@
   transform: translateX(-50%);
 }
 
+.pep-hud--primebound {
+  --pep-accent: #f2c15c;
+  --pvo-ink: #f3e9cf;
+  --pvo-paper: rgba(9, 13, 18, 0.88);
+  top: 4.4rem;
+  right: 1.6rem;
+  border-width: 1px;
+  box-shadow: none;
+}
+
+/* In play the top belongs to the runes and the region title. */
+.primebound--playing .pep-hud--primebound,
+.primebound--paused .pep-hud--primebound {
+  top: auto;
+  bottom: 4.6rem;
+}
+
 .pep-hud--nucleus-select {
   top: 4.9rem;
   right: clamp(1.4rem, 4vw, 5rem);

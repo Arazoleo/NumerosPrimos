@@ -6,6 +6,7 @@ import {
   ACTIVITY_MOVEMENT_PROFILES,
   ACTIVITY_SPAWNS,
   createActivityRunId,
+  isActivityRunId,
   isActivityRunPair,
   isPositionInActivity,
 } from './activities'
@@ -35,6 +36,19 @@ describe('Primeverse activities', () => {
       'portal-nucleus': 'nucleus-257',
     })
     expect(ACTIVITY_SPAWNS['euclid-siege']).toEqual({ x: 0, y: 0.05, z: 7.5 })
+  })
+
+  it('recognises the run of every expedition it can create', () => {
+    for (const activityId of ACTIVITY_IDS) {
+      if (activityId === 'nexus') continue
+      const runId = createActivityRunId('primeverse-001', activityId)
+      expect(isActivityRunId(runId), activityId).toBe(true)
+      expect(isActivityRunPair(activityId, runId), activityId).toBe(true)
+      expect(parseServerMessage(JSON.stringify({
+        type: 'party_state', runId, fromId: 'ada', seq: 1, data: {}, serverTime: 1,
+      })).ok, activityId).toBe(true)
+    }
+    expect(isActivityRunId('run:primeverse-001:nexus')).toBe(false)
   })
 
   it('derives a stable run per room and activity while isolating rooms', () => {

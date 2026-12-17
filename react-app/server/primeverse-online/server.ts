@@ -103,7 +103,14 @@ const MOVEMENT_PERSIST_INTERVAL_MS = 250
 /** Someone standing still is re-announced this often instead of 15 times a second. */
 const IDLE_POSE_REFRESH_MS = 1_000
 const LOBBY_RECONNECT_GRACE_MS = 15_000
-const LOBBY_INVITE_MS = 60_000
+/** Long enough for intros, class selection and opening films. */
+const LOBBY_INVITE_MS = 10 * 60_000
+/** Co-op intents are facts (a seal, a kill): allow bursts instead of losing one. */
+const PARTY_ACTION_BURST = 12
+const PARTY_ACTIONS_PER_SECOND = 12
+/** Poses (15/s) plus co-op state (10/s) and intents, with room for jitter. */
+const MAX_MESSAGES_PER_SECOND = 60
+const MAX_MESSAGES_PER_10_SECONDS = 450
 
 interface ClientSession {
   readonly socket: WebSocket
@@ -120,6 +127,7 @@ interface ClientSession {
   lastNucleusCastAt: number
   lastPartyStateAt: number
   lastPartyActionAt: number
+  partyActionCredit: number
   nucleusCombatRunId: ActivityRunId | null
   /** Code of the expedition lobby this session is gathered in, if any. */
   lobbyCode: string | null
@@ -358,7 +366,8 @@ export function createPrimeverseServer(options: PrimeverseServerOptions = {}): P
       lastInteractionAt: 0,
       lastNucleusCastAt: Number.NEGATIVE_INFINITY,
       lastPartyStateAt: Number.NEGATIVE_INFINITY,
-      lastPartyActionAt: Number.NEGATIVE_INFINITY,
+      lastPartyActionAt: connectedAt,
+      partyActionCredit: PARTY_ACTION_BURST,
       nucleusCombatRunId: null,
       lobbyCode: null,
       launchInvite: null,
@@ -1530,17 +1539,23 @@ export function createPrimeverseServer(options: PrimeverseServerOptions = {}): P
     receivedAt: number,
   ): Promise<void> {
     const roomId = session.roomId
-    if (!roomId || !session.joined || session.player?.runId !== message.runId) {
-      registerViolation(session, 'INVALID_PAYLOAD', 'Você não está nesta expedição.')
+    if (!roomId || !session.joined) {
+      registerViolation(session, 'NOT_JOINED', 'Entre na sala antes de enviar estado da expedição.')
       return
     }
+    // Members broadcast ten times a second, so leaving a run always catches one or
+    // two packets in flight. They are late, not hostile.
+    if (session.player?.runId !== message.runId) return
     if (message.type === 'party_state') {
       // 12 Hz of world state is plenty; anything faster is a bug or abuse.
       if (receivedAt - session.lastPartyStateAt < 70) return
       session.lastPartyStateAt = receivedAt
     } else {
-      if (receivedAt - session.lastPartyActionAt < 90) return
+      const refill = Math.max(0, receivedAt - session.lastPartyActionAt) / 1_000 * PARTY_ACTIONS_PER_SECOND
       session.lastPartyActionAt = receivedAt
+      session.partyActionCredit = Math.min(PARTY_ACTION_BURST, session.partyActionCredit + refill)
+      if (session.partyActionCredit < 1) return
+      session.partyActionCredit -= 1
     }
     relayTransient(session, roomId, {
       type: message.type,
@@ -1824,7 +1839,7 @@ function consumeGeneralRate(session: ClientSession, now: number): boolean {
     if (session.messageTimes[index] < now - 1_000) break
     recent += 1
   }
-  if (session.messageTimes.length >= 240 || recent >= 35) return false
+  if (session.messageTimes.length >= MAX_MESSAGES_PER_10_SECONDS || recent >= MAX_MESSAGES_PER_SECOND) return false
   session.messageTimes.push(now)
   return true
 }

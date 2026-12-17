@@ -50,7 +50,7 @@ const EMPTY_SNAPSHOT: OnlineClientSnapshot = Object.freeze({
   world: null,
   lastWorldEvent: null,
   nucleusState: null,
-  nucleusEvents: [], partyState: null, partyActions: [], lobby: null, lobbyLaunch: null,
+  nucleusEvents: [], lobby: null, lobbyLaunch: null,
   latencyMs: null,
   networkRate: 0,
   clockOffsetMs: 0,

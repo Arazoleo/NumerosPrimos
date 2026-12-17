@@ -61,14 +61,17 @@ import {
 } from './elevatorPuzzle'
 import { varyWorldWithSeed } from './worldVariation'
 import {
-  COOP_STATE_INTERVAL_MS,
   coopEnemiesToLocal,
-  decodeCoopAction,
   decodeCoopState,
-  electCoopHost,
-  encodeCoopAction,
   encodeCoopState,
+  mergeFacts,
+  type CatacombsCoopState,
 } from './catacombsCoop'
+import {
+  COOP_STALE_MS,
+  COOP_STATE_INTERVAL_MS,
+  coopAuthority,
+} from '../primeverse-online/party/coopAuthority'
 import type {
   CatacombsCoopBridge,
   CatacombsControlRef,
@@ -882,6 +885,12 @@ function ColdKeeperBody({ appearance, eyes, head, jaw }: StalkerBodyProps): JSX.
   )
 }
 
+interface PartyMemberState {
+  readonly id: string
+  readonly receivedAtMs: number
+  readonly shared: CatacombsCoopState
+}
+
 function StalkerBody({
   archetype,
   ...props
@@ -916,6 +925,16 @@ function Stalker({
   const glow = useRef<THREE.PointLight>(null)
   const camera = useThree((state) => state.camera)
   const targetPosition = useMemo(() => new THREE.Vector3(), [])
+  const facing = useRef<number | null>(null)
+
+  // Some bodies were modelled off the ground and read as floating props.
+  useLayoutEffect(() => {
+    if (!frame.current || !root.current) return
+    frame.current.position.y = 0
+    root.current.updateWorldMatrix(true, true)
+    const lowest = new THREE.Box3().setFromObject(frame.current).min.y - root.current.position.y
+    if (Number.isFinite(lowest)) frame.current.position.y = -lowest
+  }, [])
   const appearance = STALKER_APPEARANCE[blueprint.archetype]
   const seed = useMemo(() => blueprint.number * 0.618, [blueprint.number])
 
@@ -925,8 +944,25 @@ function Stalker({
     const hunting = enemy.mode === 'chase' || enemy.mode === 'attack'
     const time = clock.elapsedTime
     targetPosition.set(enemy.x, reducedMotion ? 0 : Math.sin(time * 2.2 + enemy.x) * 0.05, enemy.z)
-    root.current.position.lerp(targetPosition, 1 - Math.exp(-delta * 12))
-    root.current.lookAt(camera.position.x, root.current.position.y + 1.9, camera.position.z)
+    const stepX = targetPosition.x - root.current.position.x
+    const stepZ = targetPosition.z - root.current.position.z
+    const gap = Math.hypot(stepX, stepZ)
+    // A relocated creature appears there; sliding would carry it through walls.
+    if (gap > 5) root.current.position.copy(targetPosition)
+    else root.current.position.lerp(targetPosition, 1 - Math.exp(-delta * 12))
+
+    // It looks where it walks. Turning to the camera at all times made patrols
+    // glide sideways and backwards; only one that stopped for you stares.
+    const toCameraX = camera.position.x - root.current.position.x
+    const toCameraZ = camera.position.z - root.current.position.z
+    const staring = enemy.mode === 'attack'
+      ? Math.hypot(toCameraX, toCameraZ) < 4
+      : gap < 0.03 && enemy.mode !== 'patrol' && Math.hypot(toCameraX, toCameraZ) < 24
+    if (staring || gap >= 0.03 || facing.current === null) {
+      facing.current = staring || gap < 0.03 ? Math.atan2(toCameraX, toCameraZ) : Math.atan2(stepX, stepZ)
+    }
+    const turn = THREE.MathUtils.euclideanModulo(facing.current - root.current.rotation.y + Math.PI, Math.PI * 2) - Math.PI
+    root.current.rotation.y += turn * (1 - Math.exp(-delta * 9))
 
     if (frame.current) {
       const twitch = hunting && !reducedMotion
@@ -956,6 +992,11 @@ function Stalker({
 
   return (
     <group ref={root} position={[blueprint.spawn.x, 0, blueprint.spawn.z]}>
+      {/* Contact shadow: ties the creature to the floor in the dark. */}
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.03, 0]} renderOrder={1}>
+        <circleGeometry args={[0.62 * appearance.scale, 24]} />
+        <meshBasicMaterial color="#000000" transparent opacity={0.36} depthWrite={false} />
+      </mesh>
       <group ref={frame} scale={appearance.scale}>
         <StalkerBody
           archetype={blueprint.archetype}
@@ -1346,6 +1387,9 @@ function AtmosphericParticles({ world, reducedMotion }: {
   )
 }
 
+/** The lamps are five per floor: each has to reach the corridors between them. */
+const LAMP_GAIN = 2.6
+
 function FlickeringWorldLight({
   color,
   fear,
@@ -1378,9 +1422,9 @@ function FlickeringWorldLight({
     const wave = Math.sin(clock.elapsedTime * (17 + index * 2.7) + index * 4.1)
     const hardFlicker = wave > 0.38 ? 1 : 0.08
     const multiplier = blackout ? hardFlicker * 0.24 : nervous ? 0.86 + wave * 0.14 : 1
-    light.current.intensity = intensity * multiplier
+    light.current.intensity = intensity * LAMP_GAIN * multiplier
   })
-  return <pointLight ref={light} position={position} color={color} intensity={intensity} distance={12} decay={2} />
+  return <pointLight ref={light} position={position} color={color} intensity={intensity * LAMP_GAIN} distance={22} decay={1.6} />
 }
 
 function Hallucination({
@@ -1512,6 +1556,12 @@ export default function SieveCatacombsScene({
   const [levelIndex, setLevelIndex] = useState(0)
   const world = useMemo(() => worldForLevel(levelIndex), [levelIndex, worldForLevel])
   const levelDefinition = CATACOMBS_LEVELS[levelIndex] ?? CATACOMBS_LEVELS[0]
+  // The haze alone is nearly black on the deeper floors, so no intensity could light
+  // them; half of it in white keeps the tint and lets the walls be seen.
+  const ambientColor = useMemo(
+    () => new THREE.Color(world.palette.haze).lerp(new THREE.Color('#ffffff'), 0.5),
+    [world.palette.haze],
+  )
   const [, setVisualRevision] = useState(0)
   const initialWorld = useMemo(() => worldForLevel(0), [worldForLevel])
   const runtimeWorld = useRef<CatacombsLevelWorld>(initialWorld)
@@ -1529,7 +1579,11 @@ export default function SieveCatacombsScene({
   const carriedTools = useRef<readonly string[]>([])
   const solvedPuzzles = useRef<readonly string[]>([])
   const lastCoopSentAt = useRef(0)
-  const appliedCoopSeq = useRef(-1)
+  const appliedCoopPacketAt = useRef(0)
+  /** True while this client owns the floor's creatures. */
+  const simulatingFloor = useRef(false)
+  const runAgeMs = useRef(0)
+  const wonAt = useRef<number | null>(null)
   const coopAttackAt = useRef(new Map<string, number>())
   const lastNoise = useRef<LevelNoise | null>(null)
   const elevator = useRef<CatacombsElevatorState | null>(null)
@@ -1725,17 +1779,84 @@ export default function SieveCatacombsScene({
     return false
   }
 
-  /** In a party, my intent also goes to the run's host so the world stays one. */
-  const sendCoopAction = (action: Parameters<typeof encodeCoopAction>[0]): void => {
+  /** Friends whose last packet is recent; the rest are in menus, defeated or gone. */
+  const freshPartyStates = (nowMs: number): readonly PartyMemberState[] => {
     const bridge = coop.current
-    if (!bridge.active || !bridge.client || bridge.peerIds.length === 0) return
-    bridge.client.sendPartyAction(encodeCoopAction(action))
+    if (!bridge.active || !bridge.client || !bridge.playerId) return []
+    const packets = bridge.client.getPartyStates()
+    return bridge.peerIds.flatMap((id) => {
+      const packet = packets.get(id)
+      if (!packet || nowMs - packet.receivedAtMs > COOP_STALE_MS) return []
+      const shared = decodeCoopState(packet.data)
+      // Another map means another run: that player is about to adopt one of the two.
+      if (!shared || shared.seed !== runSeed) return []
+      return [{ id, receivedAtMs: packet.receivedAtMs, shared }]
+    })
   }
 
-  const isCoopGuestNow = (): boolean => {
+  const broadcastCoopState = (nowMs: number, aim: { readonly x: number; readonly z: number }, sprinting: boolean): void => {
     const bridge = coop.current
-    if (!bridge.active || !bridge.playerId || bridge.peerIds.length === 0) return false
-    return electCoopHost([bridge.playerId, ...bridge.peerIds]) !== bridge.playerId
+    if (!bridge.active || !bridge.client || bridge.peerIds.length === 0) return
+    if (nowMs - lastCoopSentAt.current < COOP_STATE_INTERVAL_MS) return
+    lastCoopSentAt.current = nowMs
+    const noise = lastNoise.current
+    bridge.client.sendPartyState(encodeCoopState({
+      seed: runSeed,
+      runAgeMs: runAgeMs.current,
+      levelIndex: campaign.current.levelIndex,
+      won: campaign.current.phase === 'won',
+      beam: { on: game.current.flashlightOn, x: aim.x, z: aim.z, sprinting },
+      noise: noise ? {
+        x: noise.position.x, z: noise.position.z, intensity: noise.intensity, ageMs: nowMs - noise.atMs,
+      } : null,
+      enemies: simulatingFloor.current ? enemies.current : null,
+      openedDrawers: openedDrawers.current,
+      collectedPrimes: campaign.current.collectedPrimes,
+      collectedSupplies: game.current.collectedSupplies,
+      solvedPuzzles: solvedPuzzles.current,
+    }))
+  }
+
+  /** Folds what friends know into my run. Returns true when it took me to another floor. */
+  const mergePartyFacts = (friends: readonly PartyMemberState[], nowMs: number): boolean => {
+    for (const { shared } of friends) {
+      const seals = mergeFacts<number>(campaign.current.collectedPrimes, shared.collectedPrimes)
+      const supplies = mergeFacts(game.current.collectedSupplies, shared.collectedSupplies)
+      const drawers = shared.levelIndex === campaign.current.levelIndex
+        ? mergeFacts(openedDrawers.current, shared.openedDrawers)
+        : openedDrawers.current
+      const changed = seals !== campaign.current.collectedPrimes
+        || supplies !== game.current.collectedSupplies
+        || drawers !== openedDrawers.current
+      if (seals !== campaign.current.collectedPrimes) {
+        campaign.current = { ...campaign.current, collectedPrimes: seals as typeof campaign.current.collectedPrimes }
+      }
+      openedDrawers.current = drawers
+      carriedTools.current = Array.from(new Set([
+        ...carriedTools.current,
+        ...toolsInDrawers(runtimeWorld.current.cabinets, drawers),
+      ]))
+      solvedPuzzles.current = [...mergeFacts(solvedPuzzles.current, shared.solvedPuzzles)]
+      if (changed) {
+        game.current = {
+          ...game.current,
+          collectedPrimes: [...seals] as typeof game.current.collectedPrimes,
+          collectedSupplies: [...supplies],
+        }
+        lastSnapshotAt.current = 0
+        setVisualRevision((current) => current + 1)
+      }
+      // The party rides together: whoever is ahead pulls the others down.
+      if (shared.levelIndex > campaign.current.levelIndex || shared.won) {
+        const before = campaign.current
+        descendElevator(nowMs)
+        if (campaign.current !== before) {
+          lastSnapshotAt.current = 0
+          return true
+        }
+      }
+    }
+    return false
   }
 
   const triggerJumpscare = (
@@ -1816,14 +1937,8 @@ export default function SieveCatacombsScene({
               message: panel.puzzle.solvedMessage,
               messageUntil: nowMs + 4_000,
             }
-            if (isCoopGuestNow()) {
-              // The host rides everyone down together on receiving this.
-              sendCoopAction({ kind: 'solve-puzzle', levelId: currentWorld.id })
-              elevator.current = null
-            } else {
-              sendCoopAction({ kind: 'solve-puzzle', levelId: currentWorld.id })
-              transitionedThisFrame = descendElevator(nowMs) || transitionedThisFrame
-            }
+            // Friends see the new floor in my next packet and follow me down.
+            transitionedThisFrame = descendElevator(nowMs) || transitionedThisFrame
           } else {
             // A wrong code is loud: whatever walks this floor now knows where you are.
             elevator.current = {
@@ -1902,7 +2017,6 @@ export default function SieveCatacombsScene({
             message: 'Célula de emergência: +34% de bateria.',
             messageUntil: nowMs + 2_600,
           }
-          sendCoopAction({ kind: 'collect-supply', supplyId: nearbySupply.id })
           setVisualRevision((current) => current + 1)
         } else if (!sealCollected && distance2D(player.current, currentWorld.seal.position) <= INTERACTION_DISTANCE) {
           const result = collectCurrentCatacombsSeal(campaign.current, currentWorld.seal.prime)
@@ -1917,7 +2031,6 @@ export default function SieveCatacombsScene({
           }
           fear.current = Math.max(0, fear.current - 14)
           sealTakenAt.current = nowMs
-          sendCoopAction({ kind: 'collect-seal', prime: currentWorld.seal.prime })
           setVisualRevision((current) => current + 1)
         } else if (distance2D(player.current, currentWorld.exit) <= INTERACTION_DISTANCE + 0.6) {
           const puzzle = getElevatorPuzzle(currentWorld.id)
@@ -1943,11 +2056,52 @@ export default function SieveCatacombsScene({
       }
 
       forward.set(-Math.sin(yaw.current), 0, -Math.cos(yaw.current))
-      const coopBridge = coop.current
-      const coopHostId = coopBridge.active && coopBridge.playerId && coopBridge.peerIds.length > 0
-        ? electCoopHost([coopBridge.playerId, ...coopBridge.peerIds])
+      const lookScale = Math.max(0, Math.cos(pitch.current))
+      const aim = { x: forward.x * lookScale, z: forward.z * lookScale }
+      const runningNow = Boolean(sprinting && moving)
+      runAgeMs.current += clockDelta * 1_000
+      coop.current.sendPose(
+        [player.current.x, 0, player.current.z],
+        yaw.current,
+        moving ? sprinting ? 'run' : 'walk' : 'idle',
+      )
+
+      // ------------------------------------------------------------------ co-op
+      const friends = freshPartyStates(nowMs)
+      if (!transitionedThisFrame) transitionedThisFrame = mergePartyFacts(friends, nowMs)
+      const floor = campaign.current.levelIndex
+      const ownerId = coop.current.playerId && friends.length > 0
+        ? coopAuthority(
+          { id: coop.current.playerId, zone: floor, active: true, simulating: simulatingFloor.current },
+          friends.map((friend) => ({
+            id: friend.id,
+            zone: friend.shared.levelIndex,
+            active: !friend.shared.won,
+            simulating: friend.shared.enemies !== null,
+            receivedAtMs: friend.receivedAtMs,
+          })),
+          nowMs,
+        )
         : null
-      const skipLocalAi = coopHostId !== null && coopHostId !== coopBridge.playerId
+      const skipLocalAi = ownerId !== null && ownerId !== coop.current.playerId
+      simulatingFloor.current = !skipLocalAi
+      const owner = skipLocalAi ? friends.find((friend) => friend.id === ownerId) : undefined
+      if (owner?.shared.enemies && !transitionedThisFrame && owner.receivedAtMs !== appliedCoopPacketAt.current) {
+        appliedCoopPacketAt.current = owner.receivedAtMs
+        enemies.current = coopEnemiesToLocal(owner.shared.enemies, enemies.current)
+      }
+      const floorMates = friends.flatMap((friend) => {
+        const position = friend.shared.levelIndex === floor ? coop.current.samplePeer(friend.id) : null
+        return position ? [{ position, beam: friend.shared.beam }] : []
+      })
+      const friendNoise = friends
+        .filter((friend) => friend.shared.levelIndex === floor && friend.shared.noise)
+        .map(({ shared, receivedAtMs }) => ({
+          position: { x: shared.noise!.x, z: shared.noise!.z },
+          intensity: shared.noise!.intensity,
+          atMs: receivedAtMs - shared.noise!.ageMs,
+        }))
+        [0] ?? null
       if (!transitionedThisFrame) {
         aiAccumulator.current += clockDelta
         if (!skipLocalAi && aiAccumulator.current >= 1 / 12) {
@@ -1959,23 +2113,25 @@ export default function SieveCatacombsScene({
           enemies.current = enemies.current.map((enemy) => {
             const blueprint = currentWorld.enemies.find((candidate) => candidate.id === enemy.id)
             if (!blueprint) return enemy
-            const toEnemyX = enemy.x - player.current.x
-            const toEnemyZ = enemy.z - player.current.z
+            // In a party, each creature hunts whoever is closest, and it is that
+            // person's light and footsteps it reacts to.
+            const me = {
+              position: player.current,
+              beam: { on: game.current.flashlightOn, ...aim, sprinting: runningNow },
+            }
+            const quarry = floorMates.reduce((closest, candidate) => (
+              distance2D(enemy, candidate.position) < distance2D(enemy, closest.position) ? candidate : closest
+            ), me)
+            const quarryIsMe = quarry === me
+            const toEnemyX = enemy.x - quarry.position.x
+            const toEnemyZ = enemy.z - quarry.position.z
             const enemyDistance = Math.hypot(toEnemyX, toEnemyZ) || 1
-            const horizontalDot = forward.x * toEnemyX / enemyDistance + forward.z * toEnemyZ / enemyDistance
-            const aimDot = horizontalDot * Math.max(0, Math.cos(pitch.current))
-            // In a party, each creature hunts whoever is closest — host or friend.
-            const partyTargets = [player.current, ...coop.current.peerPositions]
-            const quarry = partyTargets.reduce((closest, candidate) => (
-              distance2D(enemy, candidate) < distance2D(enemy, closest) ? candidate : closest
-            ))
-            const quarryIsMe = quarry === player.current
             const result = stepLevelEnemy(enemy, blueprint, currentWorld, {
-              noise: lastNoise.current,
-              player: quarry,
-              flashlightOn: game.current.flashlightOn,
-              flashlightAimDot: aimDot,
-              sprinting: Boolean(sprinting && moving),
+              noise: lastNoise.current ?? friendNoise,
+              player: quarry.position,
+              flashlightOn: quarry.beam.on,
+              flashlightAimDot: (quarry.beam.x * toEnemyX + quarry.beam.z * toEnemyZ) / enemyDistance,
+              sprinting: quarry.beam.sprinting,
               nowMs,
               deltaSeconds: aiDelta,
               fear: fear.current,
@@ -2040,85 +2196,7 @@ export default function SieveCatacombsScene({
           }
         }
 
-        // ---------------------------------------------------------------- co-op
-        const bridge = coop.current
-        const inParty = bridge.active && bridge.client && bridge.playerId && bridge.peerIds.length > 0
-        const hostId = inParty ? electCoopHost([bridge.playerId as string, ...bridge.peerIds]) : null
-        const isCoopHost = inParty && hostId === bridge.playerId
-        const isCoopGuest = inParty && hostId !== bridge.playerId
-
-        if (isCoopHost && bridge.client) {
-          // Intents from the party become world facts on the host's simulation.
-          for (const raw of bridge.client.consumePartyActions()) {
-            const action = decodeCoopAction(raw.data)
-            if (!action) continue
-            if (action.kind === 'open-drawer') {
-              const cabinet = currentWorld.cabinets.find((candidate) => candidate.id === action.cabinetId)
-              if (cabinet) {
-                const result = openNextDrawer(cabinet, openedDrawers.current)
-                openedDrawers.current = result.openedDrawers
-                lastNoise.current = { position: { ...cabinet.position }, intensity: result.noise, atMs: nowMs }
-              }
-            } else if (action.kind === 'collect-supply') {
-              if (!game.current.collectedSupplies.includes(action.supplyId)) {
-                game.current = {
-                  ...game.current,
-                  collectedSupplies: [...game.current.collectedSupplies, action.supplyId],
-                }
-              }
-            } else if (action.kind === 'collect-seal') {
-              const result = collectCurrentCatacombsSeal(campaign.current, action.prime as never)
-              campaign.current = result.state
-              if (result.status === 'seal-collected') {
-                game.current = { ...game.current, collectedPrimes: [...result.state.collectedPrimes] }
-                sealTakenAt.current = nowMs
-              }
-            } else if (action.kind === 'solve-puzzle') {
-              if (!solvedPuzzles.current.includes(action.levelId)) {
-                solvedPuzzles.current = [...solvedPuzzles.current, action.levelId]
-                transitionedThisFrame = descendElevator(nowMs) || transitionedThisFrame
-              }
-            }
-            lastSnapshotAt.current = 0
-          }
-          if (nowMs - lastCoopSentAt.current >= COOP_STATE_INTERVAL_MS) {
-            lastCoopSentAt.current = nowMs
-            bridge.client.sendPartyState(encodeCoopState({
-              levelIndex: campaign.current.levelIndex,
-              enemies: enemies.current.map((enemy) => ({
-                id: enemy.id, x: enemy.x, z: enemy.z, mode: enemy.mode,
-              })),
-              openedDrawers: openedDrawers.current,
-              collectedPrimes: [...campaign.current.collectedPrimes],
-              collectedSupplies: [...game.current.collectedSupplies],
-              solvedPuzzles: solvedPuzzles.current,
-            }))
-          }
-        }
-
-        if (isCoopGuest && bridge.partyState && bridge.partyState.fromId === hostId
-          && bridge.partyState.seq !== appliedCoopSeq.current) {
-          appliedCoopSeq.current = bridge.partyState.seq
-          const shared = decodeCoopState(bridge.partyState.data)
-          if (shared) {
-            // The host's floor wins: falling behind a level means riding down now.
-            if (shared.levelIndex > campaign.current.levelIndex) {
-              solvedPuzzles.current = [...solvedPuzzles.current, currentWorld.id]
-              transitionedThisFrame = descendElevator(nowMs) || transitionedThisFrame
-            }
-            enemies.current = coopEnemiesToLocal(shared.enemies, enemies.current)
-            openedDrawers.current = shared.openedDrawers
-            game.current = {
-              ...game.current,
-              collectedPrimes: [...shared.collectedPrimes],
-              collectedSupplies: [...shared.collectedSupplies],
-            }
-            campaign.current = { ...campaign.current, collectedPrimes: [...shared.collectedPrimes] as never }
-            lastSnapshotAt.current = 0
-          }
-        }
-
-        if (isCoopGuest) {
+        if (skipLocalAi) {
           // Replicated creatures still bite: contact plus attack mode is a hit.
           for (const enemy of enemies.current) {
             if (enemy.mode !== 'attack') continue
@@ -2137,6 +2215,7 @@ export default function SieveCatacombsScene({
         }
 
         if (lastNoise.current && nowMs - lastNoise.current.atMs > 2_600) lastNoise.current = null
+        broadcastCoopState(nowMs, aim, runningNow)
 
         const nearestEnemyDistance = nearestEnemyToPlayer(enemies.current, player.current)
         const chaseCount = enemies.current.filter((enemy) => enemy.mode === 'chase' || enemy.mode === 'attack').length
@@ -2183,6 +2262,12 @@ export default function SieveCatacombsScene({
       if (game.current.phase !== 'playing' && document.pointerLockElement === gl.domElement) {
         document.exitPointerLock?.()
       }
+    } else if (active && game.current.phase === 'won') {
+      // Say it for a moment, so friends on the last floor escape too, then go quiet:
+      // a lingering victory screen must not end somebody's next run.
+      wonAt.current ??= nowMs
+      simulatingFloor.current = false
+      if (nowMs - wonAt.current < 3_000) broadcastCoopState(nowMs, { x: 0, z: 0 }, false)
     }
 
     elevatorPanelOpen.current = elevator.current !== null
@@ -2244,8 +2329,8 @@ export default function SieveCatacombsScene({
         flashlightFill.current.position.copy(camera.position)
         flashlightFill.current.intensity = beamOn
           ? levelDefinition.light.flashlightFillIntensity * power
-          : active ? 1.3 : 0
-        flashlightFill.current.distance = beamOn ? 8.5 : 4.5
+          : active ? 3.2 : 0
+        flashlightFill.current.distance = beamOn ? 12 : 8
       }
     }
 
@@ -2324,7 +2409,7 @@ export default function SieveCatacombsScene({
           levelDefinition.light.fogFar,
         ]}
       />
-      <ambientLight color={world.palette.haze} intensity={levelDefinition.light.ambientIntensity} />
+      <ambientLight color={ambientColor} intensity={levelDefinition.light.ambientIntensity} />
       <hemisphereLight
         color={world.palette.accent}
         groundColor={levelDefinition.light.background}
@@ -2378,15 +2463,15 @@ export default function SieveCatacombsScene({
         ref={flashlight}
         color="#dcffe7"
         intensity={levelDefinition.light.flashlightIntensity}
-        distance={32}
-        angle={0.56}
+        distance={40}
+        angle={0.64}
         penumbra={0.86}
         decay={1.42}
         castShadow={!reducedMotion}
         shadow-mapSize-width={512}
         shadow-mapSize-height={512}
         shadow-camera-near={0.25}
-        shadow-camera-far={32}
+        shadow-camera-far={40}
         shadow-bias={-0.00035}
         shadow-normalBias={0.035}
       />

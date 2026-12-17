@@ -1,6 +1,7 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "fluid": true,
+  "regions": ["gru1"],
   "functions": {
     "api/primeverse.ts": {
       "maxDuration": 300

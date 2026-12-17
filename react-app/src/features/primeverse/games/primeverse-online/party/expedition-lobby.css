@@ -243,3 +243,23 @@
     bottom: 184px;
   }
 }
+
+.pvo-lobby__games button:disabled,
+.pvo-lobby__join button:disabled {
+  opacity: .55;
+  cursor: wait;
+}
+
+.pvo-lobby__status {
+  margin: 10px 0 0;
+  color: var(--pvo-ink);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.pvo-lobby__status.is-error {
+  padding: 8px 10px;
+  border: 2px solid var(--pvo-ink);
+  background: var(--pvo-yellow);
+  font-weight: 700;
+}

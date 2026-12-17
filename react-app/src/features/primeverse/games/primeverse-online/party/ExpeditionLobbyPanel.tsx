@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import type { CSSProperties } from 'react'
 
 import type { PrimeverseOnlineClient } from '../network/PrimeverseOnlineClient'
@@ -6,10 +6,15 @@ import type { LobbySnapshot } from '../shared/protocol'
 import { PRIMEVERSE_EXPEDITIONS } from '../expeditions'
 import './expedition-lobby.css'
 
+/** Past this, a click without an answer is a problem worth telling the player about. */
+const REPLY_TIMEOUT_MS = 6_000
+
 interface ExpeditionLobbyPanelProps {
   readonly client: PrimeverseOnlineClient
   readonly lobby: LobbySnapshot | null
   readonly playerId: string | null
+  /** Latest refusal from the server, if any. */
+  readonly error: string | null
 }
 
 /**
@@ -17,9 +22,43 @@ interface ExpeditionLobbyPanelProps {
  * code out loud, everyone marks ready, and the host launches the whole party
  * into the same run.
  */
-export function ExpeditionLobbyPanel({ client, lobby, playerId }: ExpeditionLobbyPanelProps): JSX.Element {
+export function ExpeditionLobbyPanel({ client, lobby, playerId, error }: ExpeditionLobbyPanelProps): JSX.Element {
   const [open, setOpen] = useState(false)
   const [code, setCode] = useState('')
+  const [pending, setPending] = useState(false)
+  const [notice, setNotice] = useState<string | null>(null)
+
+  /** Every click shows it was heard, and every silence turns into an explanation. */
+  const request = useCallback((send: () => boolean) => {
+    setNotice(null)
+    if (send()) setPending(true)
+    else setNotice('Sem conexão com a sala agora. Espere reconectar e tente de novo.')
+  }, [])
+
+  useEffect(() => {
+    setPending(false)
+    setNotice(null)
+  }, [lobby])
+
+  useEffect(() => {
+    if (!pending) return undefined
+    if (error) {
+      setPending(false)
+      setNotice(error)
+      return undefined
+    }
+    const timer = window.setTimeout(() => {
+      setPending(false)
+      setNotice('O servidor não respondeu. Tente de novo.')
+    }, REPLY_TIMEOUT_MS)
+    return () => window.clearTimeout(timer)
+  }, [error, pending])
+
+  const status = (pending || notice) && (
+    <p className={`pvo-lobby__status ${notice ? 'is-error' : ''}`} role={notice ? 'alert' : 'status'}>
+      {notice ?? 'Falando com o servidor…'}
+    </p>
+  )
 
   if (!open && !lobby) {
     return (
@@ -45,7 +84,8 @@ export function ExpeditionLobbyPanel({ client, lobby, playerId }: ExpeditionLobb
               key={expedition.id}
               type="button"
               style={{ '--expedition-accent': expedition.accent } as CSSProperties}
-              onClick={() => client.createLobby(expedition.id)}
+              disabled={pending}
+              onClick={() => request(() => client.createLobby(expedition.id))}
             >
               <i aria-hidden="true">{expedition.glyph}</i>
               {expedition.title}
@@ -57,7 +97,7 @@ export function ExpeditionLobbyPanel({ client, lobby, playerId }: ExpeditionLobb
           className="pvo-lobby__join"
           onSubmit={(event) => {
             event.preventDefault()
-            if (code.trim().length === 4) client.joinLobby(code.trim())
+            if (code.trim().length === 4) request(() => client.joinLobby(code.trim()))
           }}
         >
           <input
@@ -68,8 +108,9 @@ export function ExpeditionLobbyPanel({ client, lobby, playerId }: ExpeditionLobb
             autoComplete="off"
             spellCheck={false}
           />
-          <button type="submit" disabled={code.trim().length !== 4}>ENTRAR</button>
+          <button type="submit" disabled={pending || code.trim().length !== 4}>ENTRAR</button>
         </form>
+        {status}
       </section>
     )
   }
@@ -105,7 +146,8 @@ export function ExpeditionLobbyPanel({ client, lobby, playerId }: ExpeditionLobb
           <button
             type="button"
             className={me?.ready ? 'is-active' : ''}
-            onClick={() => client.setLobbyReady(!(me?.ready ?? false))}
+            disabled={pending}
+            onClick={() => request(() => client.setLobbyReady(!(me?.ready ?? false)))}
           >
             {me?.ready ? 'PRONTO ✓' : 'MARCAR PRONTO'}
           </button>
@@ -114,13 +156,14 @@ export function ExpeditionLobbyPanel({ client, lobby, playerId }: ExpeditionLobb
           <button
             type="button"
             className="pvo-lobby__launch"
-            disabled={!lobby.canLaunch}
-            onClick={() => client.launchLobby()}
+            disabled={pending || !lobby.canLaunch}
+            onClick={() => request(() => client.launchLobby())}
           >
             {lobby.canLaunch ? 'INICIAR EXPEDIÇÃO →' : lobby.members.length < 2 ? 'AGUARDANDO AMIGOS…' : 'AGUARDANDO PRONTOS…'}
           </button>
         )}
       </div>
+      {status}
     </section>
   )
 }

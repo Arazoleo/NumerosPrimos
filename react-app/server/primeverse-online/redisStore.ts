@@ -17,6 +17,7 @@ import {
   type StoredPlayer,
   type WorldRecord,
 } from './model.js'
+import { LOBBY_IDLE_TIMEOUT_MS, isLobbyRecord, type LobbyRecord } from './lobby.js'
 import {
   ConnectionSupersededError,
   RoomCapacityError,
@@ -497,6 +498,47 @@ export class RedisPrimeverseStore implements PrimeverseStore {
     throw new Error('Não foi possível obter o lock do estado da sala.')
   }
 
+  async getLobbies(roomId: string): Promise<readonly LobbyRecord[]> {
+    await this.start()
+    const raw = await this.command.get(this.roomKeys(roomId).lobbies)
+    const parsed = raw === null ? null : safeJson(raw)
+    return Array.isArray(parsed) ? parsed.filter(isLobbyRecord) : []
+  }
+
+  async mutateLobbies(
+    roomId: string,
+    mutate: (current: readonly LobbyRecord[]) => readonly LobbyRecord[],
+  ): Promise<readonly LobbyRecord[]> {
+    await this.start()
+    const keys = this.roomKeys(roomId)
+    for (let attempt = 0; attempt < 10; attempt += 1) {
+      const token = randomUUID()
+      const acquired = await this.command.set(keys.lobbiesLock, token, 'PX', 1_500, 'NX')
+      if (acquired !== 'OK') {
+        await shortDelay(8 + attempt * 7)
+        continue
+      }
+      try {
+        const current = await this.getLobbies(roomId)
+        const next = mutate(current)
+        if (next === current) return current
+        if (next.length === 0) await this.command.del(keys.lobbies)
+        else {
+          await this.command.set(
+            keys.lobbies,
+            JSON.stringify(next),
+            'EX',
+            Math.ceil(LOBBY_IDLE_TIMEOUT_MS / 1_000),
+          )
+        }
+        return next
+      } finally {
+        await this.command.eval(RELEASE_LOCK_SCRIPT, 1, keys.lobbiesLock, token)
+      }
+    }
+    throw new Error('Não foi possível obter o lock dos lobbies da sala.')
+  }
+
   async getNucleusCombat(
     roomId: string,
     runId: ActivityRunId,
@@ -643,6 +685,8 @@ export class RedisPrimeverseStore implements PrimeverseStore {
       lock: `${namespace}:world-lock`,
       nucleusCombat: `${namespace}:nucleus-combat`,
       nucleusLock: `${namespace}:nucleus-combat-lock`,
+      lobbies: `${namespace}:lobbies`,
+      lobbiesLock: `${namespace}:lobbies-lock`,
     }
   }
 
@@ -674,6 +718,8 @@ interface RoomKeys {
   lock: string
   nucleusCombat: string
   nucleusLock: string
+  lobbies: string
+  lobbiesLock: string
 }
 
 function roomName(index: number): string {

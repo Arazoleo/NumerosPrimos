@@ -109,6 +109,10 @@ O servidor já deriva namespaces distintos usando as variáveis de sistema da Ve
 
 Secrets de Preview e Produção são cadastrados separadamente. Nunca copie valores para `.env.example`, documentação, logs ou screenshots. Qualquer credencial exposta precisa ser revogada.
 
+### Região das Functions
+
+`react-app/vercel.json` fixa as Functions em `gru1` (São Paulo), a mesma região do Redis. Mantenha as duas juntas: com a Function no padrão `iad1` (EUA), cada ida ao Redis custava cerca de 120 ms, os movimentos se acumulavam numa fila e o Primeverse Online chegou a 20 s de atraso entre dois jogadores. Se o Redis mudar de região, mude `regions` no mesmo PR. Para conferir, o cabeçalho `x-vercel-id` de `/health` deve trazer `gru1::gru1`.
+
 ### Funções em ESM puro
 
 Os arquivos de `react-app/api/` rodam na Vercel como ESM sem bundle. Por isso **todo import relativo alcançável a partir de `api/` precisa da extensão `.js`** (`import { x } from './rooms.js'`), mesmo apontando para um `.ts`. Sem ela, a Function quebra em produção com `ERR_MODULE_NOT_FOUND` e o `/health` responde 500, embora tudo funcione no `npm run dev`. O teste `server/primeverse-online/esmImports.test.ts` percorre esse grafo de imports e falha se faltar alguma extensão.

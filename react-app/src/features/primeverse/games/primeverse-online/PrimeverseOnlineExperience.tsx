@@ -501,7 +501,12 @@ function PrimeverseOnlineExperienceConnected({
       )}
 
       {snapshot.status === 'online' && (
-        <ExpeditionLobbyPanel client={client} lobby={snapshot.lobby} playerId={snapshot.playerId} />
+        <ExpeditionLobbyPanel
+          client={client}
+          lobby={snapshot.lobby}
+          playerId={snapshot.playerId}
+          error={snapshot.error}
+        />
       )}
 
       <OnlineHud

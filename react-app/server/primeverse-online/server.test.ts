@@ -19,6 +19,7 @@ import type {
   StoredPlayer,
   WorldRecord,
 } from './model.js'
+import type { LobbyRecord } from './lobby.js'
 import { createPrimeverseServer, type PrimeverseServerRuntime } from './server.js'
 import type { CombatMutationAuthority, PrimeverseStore, StoreHealth } from './store.js'
 
@@ -712,6 +713,13 @@ class SilentSubscriptionStore implements PrimeverseStore {
     mutate: (current: WorldRecord) => WorldRecord,
   ): Promise<WorldRecord> {
     return this.delegate.mutateWorld(roomId, now, mutate)
+  }
+  getLobbies(roomId: string): Promise<readonly LobbyRecord[]> { return this.delegate.getLobbies(roomId) }
+  mutateLobbies(
+    roomId: string,
+    mutate: (current: readonly LobbyRecord[]) => readonly LobbyRecord[],
+  ): Promise<readonly LobbyRecord[]> {
+    return this.delegate.mutateLobbies(roomId, mutate)
   }
   getNucleusCombat(
     roomId: string,

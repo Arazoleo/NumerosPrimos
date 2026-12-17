@@ -5,6 +5,7 @@ import type {
   StoredPlayer,
   WorldRecord,
 } from './model.js'
+import type { LobbyRecord } from './lobby.js'
 import type { ActivityRunId } from '../../src/features/primeverse/games/primeverse-online/shared/activities.js'
 
 export interface StoreHealth {
@@ -51,6 +52,12 @@ export interface PrimeverseStore {
     now: number,
     mutate: (current: WorldRecord) => WorldRecord,
   ): Promise<WorldRecord>
+  /** Lobbies are shared: party members are often served by different runtimes. */
+  getLobbies(roomId: string): Promise<readonly LobbyRecord[]>
+  mutateLobbies(
+    roomId: string,
+    mutate: (current: readonly LobbyRecord[]) => readonly LobbyRecord[],
+  ): Promise<readonly LobbyRecord[]>
   getNucleusCombat(roomId: string, runId: ActivityRunId, now: number): Promise<NucleusCombatRecord>
   /** Atomically serialize combat actions across every runtime serving a room. */
   mutateNucleusCombat(

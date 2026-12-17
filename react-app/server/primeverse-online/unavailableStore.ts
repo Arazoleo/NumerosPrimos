@@ -11,6 +11,7 @@ import {
   type PrimeverseStore,
   type StoreHealth,
 } from './store.js'
+import type { LobbyRecord } from './lobby.js'
 import type { ActivityRunId } from '../../src/features/primeverse/games/primeverse-online/shared/activities.js'
 
 export class UnavailablePrimeverseStore implements PrimeverseStore {
@@ -82,6 +83,17 @@ export class UnavailablePrimeverseStore implements PrimeverseStore {
     _now: number,
     _mutate: (current: WorldRecord) => WorldRecord,
   ): Promise<WorldRecord> {
+    throw new StoreUnavailableError(this.reason)
+  }
+
+  async getLobbies(_roomId: string): Promise<readonly LobbyRecord[]> {
+    throw new StoreUnavailableError(this.reason)
+  }
+
+  async mutateLobbies(
+    _roomId: string,
+    _mutate: (current: readonly LobbyRecord[]) => readonly LobbyRecord[],
+  ): Promise<readonly LobbyRecord[]> {
     throw new StoreUnavailableError(this.reason)
   }
 

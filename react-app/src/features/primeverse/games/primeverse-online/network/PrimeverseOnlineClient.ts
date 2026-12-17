@@ -349,15 +349,15 @@ export class PrimeverseOnlineClient {
   }
 
   createLobby(activityId: ExpeditionActivityId): boolean {
-    return this.send({ type: 'lobby_create', activityId })
+    return this.sendLobby({ type: 'lobby_create', activityId })
   }
 
   joinLobby(code: string): boolean {
-    return this.send({ type: 'lobby_join', code: code.toUpperCase() })
+    return this.sendLobby({ type: 'lobby_join', code: code.toUpperCase() })
   }
 
   setLobbyReady(ready: boolean): boolean {
-    return this.send({ type: 'lobby_ready', ready })
+    return this.sendLobby({ type: 'lobby_ready', ready })
   }
 
   leaveLobby(): boolean {
@@ -366,7 +366,13 @@ export class PrimeverseOnlineClient {
   }
 
   launchLobby(): boolean {
-    return this.send({ type: 'lobby_launch' })
+    return this.sendLobby({ type: 'lobby_launch' })
+  }
+
+  /** Clears the previous refusal, so an error on screen always answers the latest click. */
+  private sendLobby(message: ClientMessage): boolean {
+    this.patchSnapshot({ error: null, errorCode: null })
+    return this.send(message)
   }
 
   /** The UI navigates on launch exactly once; this hands the ticket over. */
@@ -442,6 +448,8 @@ export class PrimeverseOnlineClient {
           activityId, runId,
           players: [...this.remotes.values()], world: parsed.world,
           nucleusState: null, nucleusEvents: [],
+          // A lobby that survived the drop is re-announced right after the welcome.
+          lobby: null,
           reconnectAttempt: 0, error: null, errorCode: null, clockOffsetMs: this.serverClockOffsetMs,
         })
         break

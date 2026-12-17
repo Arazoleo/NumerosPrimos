@@ -207,6 +207,8 @@ No plano Hobby com Fluid Compute, a duração máxima atual de uma Function é 3
 
 O relay entre instâncias usa Redis Pub/Sub para baixa latência e os snapshots persistidos como fonte de verdade. Cada instância reconcilia o snapshot durável durante o tick e reaplica o `world_state` quando detecta uma lacuna do Pub/Sub. Efeitos transitórios que comecem e terminem inteiros durante uma indisponibilidade do subscriber continuam best-effort; a presença e o estado final são recuperados. Como WebSockets ainda são Beta, valide novamente os limites antes de um lançamento público e acompanhe consumo de Function/transferência e conexões Redis.
 
+Movimento nunca espera o Redis: o servidor repassa a pose na hora e grava só a mais recente em segundo plano, no máximo a cada 250 ms (sem esse intervalo no Núcleo 257). Os lobbies de expedição também ficam no Redis, por sala, porque dois amigos podem estar em instâncias diferentes. Ao lançar, cada membro recebe um convite de 60 s que dispensa estar ao lado do portal. `latency.test.ts` cobre esses casos com um armazenamento de 120 ms.
+
 A troca da geração ativa do jogador é atômica dentro da sala. O índice global do token precisa ser atualizado logo depois porque Redis Cluster não permite uma única transação entre hash slots distintos; uma interrupção exatamente nessa janela rara pode fazer o reconnect cair para uma identidade nova. A presença anterior continua protegida pelo timeout e é removida na reconciliação seguinte.
 
 ### Verificações

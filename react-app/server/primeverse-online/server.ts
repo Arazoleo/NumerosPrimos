@@ -50,16 +50,20 @@ import {
   type PortalId,
 } from '../../src/features/primeverse/games/primeverse-online/shared/realms.js'
 import {
+  MAX_ROOM_LOBBIES,
   createLobby,
-  isLobbyExpired,
+  findMemberLobby,
   joinLobby,
   launchLobby,
-  leaveLobby,
   lobbyCodeFromSeed,
+  openLobbies,
+  removeLobbyMember,
+  replaceLobby,
   setLobbyReady,
   toLobbyView,
   type LobbyFailure,
   type LobbyRecord,
+  type LobbyResult,
 } from './lobby.js'
 import { createStoreFromEnvironment } from './createStore.js'
 import type { RelayEnvelope, StoredPlayer, WorldRecord } from './model.js'
@@ -94,6 +98,12 @@ const PORTAL_INTERACTION_DISTANCE = 4
 const NUCLEUS_MAX_PLAYER_Y = 2
 const NUCLEUS_GROUND_Y = 0.05
 const NUCLEUS_MAX_AIRBORNE_MS = 1_800
+/** The durable pose only serves reconnects and the 500 ms world tick. */
+const MOVEMENT_PERSIST_INTERVAL_MS = 250
+/** Someone standing still is re-announced this often instead of 15 times a second. */
+const IDLE_POSE_REFRESH_MS = 1_000
+const LOBBY_RECONNECT_GRACE_MS = 15_000
+const LOBBY_INVITE_MS = 60_000
 
 interface ClientSession {
   readonly socket: WebSocket
@@ -113,6 +123,13 @@ interface ClientSession {
   nucleusCombatRunId: ActivityRunId | null
   /** Code of the expedition lobby this session is gathered in, if any. */
   lobbyCode: string | null
+  /** A launched lobby lets its members in from anywhere, not only beside the portal. */
+  launchInvite: { readonly activityId: ExpeditionActivityId; readonly expiresAt: number } | null
+  lastPoseRelayAt: number
+  lastPersistAt: number
+  persistDirty: boolean
+  persistTimer: ReturnType<typeof setTimeout> | null
+  persistInFlight: Promise<void> | null
   nucleusAlive: boolean | null
   nucleusCombatant: NucleusCombatPlayer | null
   nucleusAirborneSince: number | null
@@ -121,6 +138,7 @@ interface ClientSession {
   protocolViolations: number
   messageTimes: number[]
   queue: Promise<void>
+  lobbyQueue: Promise<void>
 }
 
 export interface PrimeverseServerOptions {
@@ -184,60 +202,139 @@ export function createPrimeverseServer(options: PrimeverseServerOptions = {}): P
   const knownPlayers = new Map<string, Set<string>>()
   const observedWorlds = new Map<string, { revision: number | null; state: WorldState }>()
   const observedNucleusRevisions = new Map<string, number>()
+  const tickingRooms = new Set<string>()
+  let closed = false
+  /** Rooms with at least one player served by another runtime. */
+  const sharedRooms = new Set<string>()
+
   /**
-   * Expedition lobbies live in this process. They are short-lived, hold no
-   * gameplay authority — the launch just hands everyone the same run id and seed —
-   * and a lobby is therefore never worth replicating across instances.
+   * Lobbies live in the shared store, not in this process: two friends in the
+   * same room are routinely connected to different runtimes, and the code one
+   * reads out loud has to exist for the other.
    */
-  const lobbies = new Map<string, LobbyRecord>()
-
-  function sessionsForLobby(lobby: LobbyRecord): ClientSession[] {
-    const memberIds = new Set(lobby.members.map((member) => member.playerId))
-    return [...sessions.values()].filter((candidate) => memberIds.has(candidate.playerId))
+  async function relayLobby(roomId: string, lobby: LobbyRecord): Promise<void> {
+    if (lobby.phase === 'closed') return
+    await relay(roomId, { type: 'lobby_state', lobby: toLobbyView(lobby) })
   }
 
-  function broadcastLobby(lobby: LobbyRecord): void {
-    const snapshot = toLobbyView(lobby)
-    for (const target of sessionsForLobby(lobby)) {
-      send(target, { type: 'lobby_state', lobby: snapshot })
-    }
+  async function detachFromLobby(roomId: string, playerId: string, nowMs: number): Promise<void> {
+    const holder: { left: LobbyRecord | null } = { left: null }
+    await store.mutateLobbies(roomId, (current) => {
+      const outcome = removeLobbyMember(current, playerId, nowMs)
+      holder.left = outcome.left
+      return outcome.lobbies
+    })
+    if (holder.left) await relayLobby(roomId, holder.left)
   }
 
-  function detachFromLobby(session: ClientSession, nowMs: number): void {
-    const code = session.lobbyCode
-    if (!code) return
-    session.lobbyCode = null
-    const lobby = lobbies.get(code)
-    if (!lobby) return
-    const result = leaveLobby(lobby, session.playerId, nowMs)
-    if (!result.lobby) return
-    if (result.lobby.phase === 'closed') {
-      lobbies.delete(code)
-      return
-    }
-    lobbies.set(code, result.lobby)
-    broadcastLobby(result.lobby)
+  /** Applies one lobby rule to whichever lobby holds the player. */
+  async function updateMemberLobby(
+    roomId: string,
+    playerId: string,
+    nowMs: number,
+    rule: (lobby: LobbyRecord | null) => LobbyResult,
+  ): Promise<LobbyResult> {
+    const holder: { result: LobbyResult } = { result: { lobby: null, error: 'unknown-lobby' } }
+    await store.mutateLobbies(roomId, (current) => {
+      holder.result = rule(findMemberLobby(openLobbies(current, nowMs), playerId))
+      return holder.result.lobby ? replaceLobby(current, holder.result.lobby) : current
+    })
+    return holder.result
   }
 
-  function allocateLobbyCode(nowMs: number): string {
+  function allocateLobbyCode(lobbies: readonly LobbyRecord[], nowMs: number): string {
     for (let attempt = 0; attempt < 24; attempt += 1) {
       const code = lobbyCodeFromSeed(Math.floor(Math.random() * 0xffffff) + attempt * 7 + nowMs % 977)
-      const existing = lobbies.get(code)
-      if (!existing || isLobbyExpired(existing, nowMs)) return code
+      if (!lobbies.some((lobby) => lobby.code === code)) return code
     }
     return lobbyCodeFromSeed(nowMs)
   }
 
-  function collectExpiredLobbies(nowMs: number): void {
-    for (const [code, lobby] of lobbies) {
-      if (isLobbyExpired(lobby, nowMs)) lobbies.delete(code)
+  /**
+   * A dropped connection usually comes back within seconds (the platform recycles
+   * long sockets). Only give the seat away if the player is still missing.
+   */
+  function releaseLobbySeatLater(roomId: string, playerId: string): void {
+    const timer = setTimeout(() => {
+      if (closed) return
+      void (async () => {
+        const snapshot = await store.getSnapshot(roomId, now())
+        if (snapshot.players.some((player) => player.id === playerId)) return
+        await detachFromLobby(roomId, playerId, now())
+      })().catch(() => undefined)
+    }, LOBBY_RECONNECT_GRACE_MS)
+    timer.unref()
+  }
+
+  /**
+   * Movement never waits for storage. Peers get it right away; the durable copy
+   * follows in the background, one write at a time and always with the newest
+   * pose. Awaiting each write queued every later message of that player behind it.
+   */
+  function schedulePersist(session: ClientSession): void {
+    session.persistDirty = true
+    if (session.persistInFlight || session.persistTimer || session.closing) return
+    const interval = session.player?.activityId === 'nucleus-257' ? 0 : MOVEMENT_PERSIST_INTERVAL_MS
+    const delay = interval - (now() - session.lastPersistAt)
+    if (delay <= 0) {
+      void persistMovement(session)
+      return
+    }
+    session.persistTimer = setTimeout(() => {
+      session.persistTimer = null
+      void persistMovement(session)
+    }, Math.min(delay, interval))
+    session.persistTimer.unref()
+  }
+
+  function persistMovement(session: ClientSession): Promise<void> {
+    const { player, roomId } = session
+    session.persistDirty = false
+    if (!player || !roomId) return Promise.resolve()
+    session.lastPersistAt = now()
+    const write = store.updatePlayer(roomId, player, session.lastPersistAt)
+      .then((updated) => { if (!updated) closeSupersededSession(session) })
+      .catch((error: unknown) => failSession(session, error))
+      .finally(() => {
+        session.persistInFlight = null
+        if (session.persistDirty) schedulePersist(session)
+      })
+    session.persistInFlight = write
+    return write
+  }
+
+  /** Anything that reads or replaces the stored player needs the last pose in place first. */
+  async function flushMovement(session: ClientSession): Promise<void> {
+    while (session.persistInFlight || session.persistDirty) {
+      if (session.persistTimer) clearTimeout(session.persistTimer)
+      session.persistTimer = null
+      await (session.persistInFlight ?? persistMovement(session))
     }
   }
-  const tickingRooms = new Set<string>()
-  let closed = false
+
+  /** High-rate packets skip Pub/Sub when every player of the room is right here. */
+  function relayTransient(session: ClientSession, roomId: string, packet: ServerMessage): void {
+    applyAuthoritativePacket(activeRooms, roomId, packet, now())
+    broadcastLocal(activeRooms, roomId, packet, session)
+    if (!sharedRooms.has(roomId)) return
+    void store.publish({ instanceId, roomId, sentAt: now(), packet })
+      .catch((error: unknown) => failSession(session, error))
+  }
+
+  function observeSharedRoom(roomId: string, playerIds: Iterable<string>): void {
+    const local = new Set([...activeRooms.get(roomId) ?? []].map((session) => session.playerId))
+    for (const playerId of playerIds) {
+      if (local.has(playerId)) continue
+      sharedRooms.add(roomId)
+      return
+    }
+    sharedRooms.delete(roomId)
+  }
+
 
   const unsubscribeRelay = store.subscribe((envelope) => {
     if (envelope.instanceId === instanceId) return
+    if (activeRooms.has(envelope.roomId)) sharedRooms.add(envelope.roomId)
     observePlayerPacket(knownPlayers, envelope.roomId, envelope.packet)
     observeWorldPacket(observedWorlds, envelope.roomId, envelope.packet)
     observeNucleusPacket(observedNucleusRevisions, envelope.roomId, envelope.packet)
@@ -264,6 +361,12 @@ export function createPrimeverseServer(options: PrimeverseServerOptions = {}): P
       lastPartyActionAt: Number.NEGATIVE_INFINITY,
       nucleusCombatRunId: null,
       lobbyCode: null,
+      launchInvite: null,
+      lastPoseRelayAt: Number.NEGATIVE_INFINITY,
+      lastPersistAt: Number.NEGATIVE_INFINITY,
+      persistDirty: false,
+      persistTimer: null,
+      persistInFlight: null,
       nucleusAlive: null,
       nucleusCombatant: null,
       nucleusAirborneSince: null,
@@ -272,13 +375,16 @@ export function createPrimeverseServer(options: PrimeverseServerOptions = {}): P
       protocolViolations: 0,
       messageTimes: [],
       queue: Promise.resolve(),
+      lobbyQueue: Promise.resolve(),
     }
     sessions.set(socket, session)
 
     // Registered synchronously: no client frame can be lost while storage connects.
     socket.on('message', (raw) => {
+      // Timed on arrival: a message that waited its turn must not look like a burst.
+      const arrivedAt = now()
       session.queue = session.queue
-        .then(() => handleRawMessage(session, raw))
+        .then(() => handleRawMessage(session, raw, arrivedAt))
         .catch((error: unknown) => failSession(session, error))
     })
     socket.on('pong', () => {
@@ -328,10 +434,9 @@ export function createPrimeverseServer(options: PrimeverseServerOptions = {}): P
     worldTimer.unref()
   }
 
-  async function handleRawMessage(session: ClientSession, raw: RawData): Promise<void> {
+  async function handleRawMessage(session: ClientSession, raw: RawData, receivedAt: number): Promise<void> {
     if (session.closing || session.socket.readyState !== WebSocket.OPEN) return
-    const receivedAt = now()
-    session.lastPongAt = receivedAt
+    session.lastPongAt = Math.max(session.lastPongAt, receivedAt)
     if (!consumeGeneralRate(session, receivedAt)) {
       registerViolation(session, 'RATE_LIMITED', 'Muitas mensagens em pouco tempo.')
       return
@@ -419,6 +524,7 @@ export function createPrimeverseServer(options: PrimeverseServerOptions = {}): P
         const knownInRoom = knownPlayers.get(snapshot.roomId) ?? new Set<string>()
         for (const known of snapshot.players) knownInRoom.add(known.id)
         knownPlayers.set(snapshot.roomId, knownInRoom)
+        observeSharedRoom(snapshot.roomId, snapshot.players.map((known) => known.id))
         send(session, {
           type: 'welcome',
           version: PROTOCOL_VERSION,
@@ -429,6 +535,16 @@ export function createPrimeverseServer(options: PrimeverseServerOptions = {}): P
           world: { ...reconciledWorld.state, serverTime: receivedAt },
           serverTime: receivedAt,
         })
+        if (resumedSnapshot) {
+          const lobby = findMemberLobby(
+            openLobbies(await store.getLobbies(snapshot.roomId), receivedAt),
+            session.playerId,
+          )
+          if (lobby) {
+            session.lobbyCode = lobby.code
+            send(session, { type: 'lobby_state', lobby: toLobbyView(lobby) })
+          }
+        }
         if (player.activityId === 'nucleus-257' && player.runId !== null) {
           const combat = await store.getNucleusCombat(snapshot.roomId, player.runId, receivedAt)
           const combatState = toNucleusCombatState(combat, receivedAt)
@@ -448,95 +564,15 @@ export function createPrimeverseServer(options: PrimeverseServerOptions = {}): P
       return
     }
 
-    if (message.type === 'lobby_create') {
-      if (!session.joined) {
-        registerViolation(session, 'NOT_JOINED', 'Entre na sala antes de abrir um lobby.')
-        return
-      }
-      collectExpiredLobbies(receivedAt)
-      detachFromLobby(session, receivedAt)
-      const code = allocateLobbyCode(receivedAt)
-      const lobby = createLobby({
-        code,
-        activityId: message.activityId,
-        hostId: session.playerId,
-        hostName: session.player?.nickname ?? 'Explorador',
-        nowMs: receivedAt,
-      })
-      lobbies.set(code, lobby)
-      session.lobbyCode = code
-      broadcastLobby(lobby)
-      return
-    }
-
-    if (message.type === 'lobby_join') {
-      if (!session.joined) {
-        registerViolation(session, 'NOT_JOINED', 'Entre na sala antes de usar um código.')
-        return
-      }
-      collectExpiredLobbies(receivedAt)
-      const target = lobbies.get(message.code)
-      const result = joinLobby(target ?? null, {
-        playerId: session.playerId,
-        name: session.player?.nickname ?? 'Explorador',
-      }, receivedAt)
-      if (!result.lobby) {
-        sendError(session, 'INVALID_PAYLOAD', lobbyErrorMessage(result.error), false)
-        return
-      }
-      if (session.lobbyCode && session.lobbyCode !== message.code) {
-        detachFromLobby(session, receivedAt)
-      }
-      lobbies.set(message.code, result.lobby)
-      session.lobbyCode = message.code
-      broadcastLobby(result.lobby)
-      return
-    }
-
-    if (message.type === 'lobby_ready') {
-      const lobby = session.lobbyCode ? lobbies.get(session.lobbyCode) ?? null : null
-      const result = setLobbyReady(lobby, session.playerId, message.ready, receivedAt)
-      if (!result.lobby) {
-        sendError(session, 'INVALID_PAYLOAD', lobbyErrorMessage(result.error), false)
-        return
-      }
-      lobbies.set(result.lobby.code, result.lobby)
-      broadcastLobby(result.lobby)
-      return
-    }
-
-    if (message.type === 'lobby_leave') {
-      const code = session.lobbyCode
-      detachFromLobby(session, receivedAt)
-      if (code) send(session, { type: 'lobby_closed', code })
-      return
-    }
-
-    if (message.type === 'lobby_launch') {
-      const lobby = session.lobbyCode ? lobbies.get(session.lobbyCode) ?? null : null
-      const runId = `run:${randomUUID()}:${lobby?.activityId ?? 'sieve-catacombs'}`
-      const result = launchLobby(lobby, session.playerId, {
-        runId,
-        // The seed is what makes it the same expedition, not just the same room.
-        seed: Math.floor(Math.random() * 0xffffffff),
-        nowMs: receivedAt,
-      })
-      if (!result.lobby) {
-        sendError(session, 'INVALID_PAYLOAD', lobbyErrorMessage(result.error), false)
-        return
-      }
-      lobbies.set(result.lobby.code, result.lobby)
-      const snapshot = toLobbyView(result.lobby)
-      for (const target of sessionsForLobby(result.lobby)) {
-        send(target, {
-          type: 'lobby_launched',
-          lobby: snapshot,
-          runId: result.lobby.runId ?? runId,
-          seed: result.lobby.seed ?? 0,
-        })
-        target.lobbyCode = null
-      }
-      lobbies.delete(result.lobby.code)
+    if (message.type === 'lobby_create'
+      || message.type === 'lobby_join'
+      || message.type === 'lobby_ready'
+      || message.type === 'lobby_leave'
+      || message.type === 'lobby_launch') {
+      // Lobbies keep their own order, so walking never waits for a lobby click.
+      session.lobbyQueue = session.lobbyQueue
+        .then(() => (session.closing ? undefined : handleLobby(session, message, receivedAt)))
+        .catch((error: unknown) => failSession(session, error))
       return
     }
 
@@ -554,9 +590,17 @@ export function createPrimeverseServer(options: PrimeverseServerOptions = {}): P
       await handlePartyRelay(session, message, receivedAt)
       return
     }
-    if (message.type === 'move') await handleMovement(session, message, receivedAt)
-    else if (message.type === 'activity_move') await handleActivityMovement(session, message, receivedAt)
-    else if (message.type === 'change_activity') await handleActivityChange(session, message, receivedAt)
+    if (message.type === 'move') {
+      handleMovement(session, message, receivedAt)
+      return
+    }
+    if (message.type === 'activity_move') {
+      handleActivityMovement(session, message, receivedAt)
+      return
+    }
+    await flushMovement(session)
+    if (session.closing || session.socket.readyState !== WebSocket.OPEN) return
+    if (message.type === 'change_activity') await handleActivityChange(session, message, receivedAt)
     else if (message.type === 'nucleus_join') await handleNucleusJoin(session, message, receivedAt)
     else if (message.type === 'nucleus_leave') await handleNucleusLeave(session, message, receivedAt)
     else if (message.type === 'nucleus_cast') await handleNucleusCast(session, message, receivedAt)
@@ -564,11 +608,109 @@ export function createPrimeverseServer(options: PrimeverseServerOptions = {}): P
     else await handleInteraction(session, message, receivedAt)
   }
 
-  async function handleMovement(
+  async function handleLobby(
+    session: ClientSession,
+    message: Extract<ClientMessage, { type: `lobby_${string}` }>,
+    receivedAt: number,
+  ): Promise<void> {
+    const roomId = session.roomId
+    if (!session.joined || !roomId) {
+      registerViolation(session, 'NOT_JOINED', 'Entre na sala antes de usar um lobby.')
+      return
+    }
+    const playerId = session.playerId
+    const name = session.player?.nickname ?? 'Explorador'
+    // A refused lobby action is an answer, not a reason to drop the connection.
+    const refuse = (error: LobbyFailure | null) => {
+      sendError(session, 'INVALID_PAYLOAD', lobbyErrorMessage(error), true)
+    }
+
+    if (message.type === 'lobby_create') {
+      const holder: { created: LobbyRecord | null; left: LobbyRecord | null } = { created: null, left: null }
+      await store.mutateLobbies(roomId, (current) => {
+        const outcome = removeLobbyMember(openLobbies(current, receivedAt), playerId, receivedAt)
+        holder.left = outcome.left
+        if (outcome.lobbies.length >= MAX_ROOM_LOBBIES) return outcome.lobbies
+        holder.created = createLobby({
+          code: allocateLobbyCode(outcome.lobbies, receivedAt),
+          activityId: message.activityId,
+          hostId: playerId,
+          hostName: name,
+          nowMs: receivedAt,
+        })
+        return [...outcome.lobbies, holder.created]
+      })
+      if (holder.left) await relayLobby(roomId, holder.left)
+      if (holder.created) await relayLobby(roomId, holder.created)
+      else sendError(session, 'INVALID_PAYLOAD', 'Há lobbies demais abertos nesta sala.', true)
+      return
+    }
+
+    if (message.type === 'lobby_join') {
+      const holder: { result: LobbyResult; left: LobbyRecord | null } = {
+        result: { lobby: null, error: 'unknown-lobby' },
+        left: null,
+      }
+      await store.mutateLobbies(roomId, (current) => {
+        const open = openLobbies(current, receivedAt)
+        const target = open.find((lobby) => lobby.code === message.code) ?? null
+        holder.result = joinLobby(target, { playerId, name }, receivedAt)
+        if (!holder.result.lobby) return current
+        const others = open.filter((lobby) => lobby.code !== message.code)
+        const outcome = removeLobbyMember(others, playerId, receivedAt)
+        holder.left = outcome.left
+        return [...outcome.lobbies, holder.result.lobby]
+      })
+      if (!holder.result.lobby) {
+        refuse(holder.result.error)
+        return
+      }
+      if (holder.left) await relayLobby(roomId, holder.left)
+      await relayLobby(roomId, holder.result.lobby)
+      return
+    }
+
+    if (message.type === 'lobby_ready') {
+      const result = await updateMemberLobby(roomId, playerId, receivedAt, (lobby) => (
+        setLobbyReady(lobby, playerId, message.ready, receivedAt)
+      ))
+      if (result.lobby) await relayLobby(roomId, result.lobby)
+      else refuse(result.error)
+      return
+    }
+
+    if (message.type === 'lobby_leave') {
+      const code = session.lobbyCode
+      session.lobbyCode = null
+      await detachFromLobby(roomId, playerId, receivedAt)
+      if (code) send(session, { type: 'lobby_closed', code })
+      return
+    }
+
+    const result = await updateMemberLobby(roomId, playerId, receivedAt, (lobby) => launchLobby(lobby, playerId, {
+      // The run every member is about to enter, so nobody lands in a parallel one.
+      runId: createActivityRunId(roomId, lobby?.activityId ?? 'sieve-catacombs') ?? '',
+      // The seed is what makes it the same expedition, not just the same room.
+      seed: Math.floor(Math.random() * 0xffffffff),
+      nowMs: receivedAt,
+    }))
+    if (!result.lobby) {
+      refuse(result.error)
+      return
+    }
+    await relay(roomId, {
+      type: 'lobby_launched',
+      lobby: toLobbyView(result.lobby),
+      runId: result.lobby.runId ?? '',
+      seed: result.lobby.seed ?? 0,
+    })
+  }
+
+  function handleMovement(
     session: ClientSession,
     message: MoveMessage,
     receivedAt: number,
-  ): Promise<void> {
+  ): void {
     const previous = session.player
     const roomId = session.roomId
     if (!previous || !roomId) return
@@ -597,28 +739,17 @@ export function createPrimeverseServer(options: PrimeverseServerOptions = {}): P
       nucleusAirborneSince: null,
       updatedAt: receivedAt,
     }
-    const updated = await store.updatePlayer(roomId, player, receivedAt)
-    if (!updated) {
-      closeSupersededSession(session)
-      return
-    }
     session.player = player
-    await relay(roomId, {
-      type: 'player_updated',
-      playerId: player.id,
-      position: player.position,
-      yaw: player.yaw,
-      animation: player.animation,
-      sequence: player.sequence,
-      serverTime: receivedAt,
-    }, session)
+    if (isRepeatedPose(session, previous, player, receivedAt)) return
+    schedulePersist(session)
+    relayTransient(session, roomId, toPlayerUpdate(player, receivedAt))
   }
 
-  async function handleActivityMovement(
+  function handleActivityMovement(
     session: ClientSession,
     message: ActivityMoveMessage,
     receivedAt: number,
-  ): Promise<void> {
+  ): void {
     const previous = session.player
     const roomId = session.roomId
     if (!previous || !roomId) return
@@ -714,13 +845,10 @@ export function createPrimeverseServer(options: PrimeverseServerOptions = {}): P
       nucleusAirborneSince: nextAirborneSince,
       updatedAt: receivedAt,
     }
-    const updated = await store.updatePlayer(roomId, player, receivedAt)
-    if (!updated) {
-      closeSupersededSession(session)
-      return
-    }
     session.player = player
-    await relay(roomId, toActivityPlayerUpdate(player, receivedAt), session)
+    if (isRepeatedPose(session, previous, player, receivedAt)) return
+    schedulePersist(session)
+    relayTransient(session, roomId, toActivityPlayerUpdate(player, receivedAt))
   }
 
   async function handleActivityChange(
@@ -765,7 +893,9 @@ export function createPrimeverseServer(options: PrimeverseServerOptions = {}): P
             && candidate.runId === runId
         ))
       }
-      if (!nearPortal && !followingRoomPeer) {
+      const invited = session.launchInvite?.activityId === message.activityId
+        && receivedAt <= session.launchInvite.expiresAt
+      if (!nearPortal && !followingRoomPeer && !invited) {
         sendError(
           session,
           'INVALID_PAYLOAD',
@@ -811,6 +941,7 @@ export function createPrimeverseServer(options: PrimeverseServerOptions = {}): P
       return
     }
     session.player = player
+    session.launchInvite = null
     session.nucleusAirborneSince = null
     if (previous.activityId === 'nucleus-257' && previous.runId !== null) {
       session.nucleusCombatRunId = null
@@ -1213,6 +1344,7 @@ export function createPrimeverseServer(options: PrimeverseServerOptions = {}): P
         ...[...knownInRoom].filter((playerId) => !activePlayerIds.has(playerId)),
       ])]
       knownPlayers.set(roomId, activePlayerIds)
+      observeSharedRoom(roomId, activePlayerIds)
       for (const player of discoveredPlayers) {
         broadcastLocal(activeRooms, roomId, {
           type: 'player_joined',
@@ -1226,9 +1358,8 @@ export function createPrimeverseServer(options: PrimeverseServerOptions = {}): P
         }
         await relay(roomId, { type: 'player_left', playerId, reason: 'timeout' })
       }
-      const events: WorldEvent[] = []
-      let changed = false
-      const world = await store.mutateWorld(roomId, currentTime, (current) => {
+      const advance = (current: WorldRecord) => {
+        const events: WorldEvent[] = []
         let sequence = current.state.sequence
         for (const playerId of expiredIds) sequence = removePrimeSequenceVoter(sequence, playerId)
         const voteChanged = sequence !== current.state.sequence
@@ -1240,15 +1371,27 @@ export function createPrimeverseServer(options: PrimeverseServerOptions = {}): P
         if (coreResult.event) events.push(coreResult.event)
         const sequenceResult = advancePrimeSequence(coreResult.state.sequence, currentTime)
         events.push(...sequenceResult.events)
-        changed = voteChanged || coreResult.event !== null || sequenceResult.events.length > 0
-        if (!changed) return current
-        return {
-          revision: current.revision + 1,
-          state: { ...coreResult.state, serverTime: currentTime, sequence: sequenceResult.state },
-        }
-      })
-      if (changed) await relayWorld(roomId, world, events)
-      else recoverDurableWorld(activeRooms, observedWorlds, roomId, world)
+        const changed = voteChanged || coreResult.event !== null || sequenceResult.events.length > 0
+        const record: WorldRecord = changed
+          ? {
+              revision: current.revision + 1,
+              state: { ...coreResult.state, serverTime: currentTime, sequence: sequenceResult.state },
+            }
+          : current
+        return { record, events, changed }
+      }
+      // Most ticks change nothing: only take the room lock when this one would.
+      if (advance(snapshot.world).changed) {
+        const holder: { outcome?: ReturnType<typeof advance> } = {}
+        const world = await store.mutateWorld(roomId, currentTime, (current) => {
+          holder.outcome = advance(current)
+          return holder.outcome.record
+        })
+        if (holder.outcome?.changed) await relayWorld(roomId, world, holder.outcome.events)
+        else recoverDurableWorld(activeRooms, observedWorlds, roomId, world)
+      } else {
+        recoverDurableWorld(activeRooms, observedWorlds, roomId, snapshot.world)
+      }
       if (snapshot.players.some((player) => player.activityId === 'nucleus-257')) {
         await tickNucleusRoom(roomId, snapshot.players, currentTime)
       }
@@ -1399,14 +1542,14 @@ export function createPrimeverseServer(options: PrimeverseServerOptions = {}): P
       if (receivedAt - session.lastPartyActionAt < 90) return
       session.lastPartyActionAt = receivedAt
     }
-    await relay(roomId, {
+    relayTransient(session, roomId, {
       type: message.type,
       runId: message.runId,
       fromId: session.playerId,
       seq: message.seq,
       data: message.data,
       serverTime: receivedAt,
-    }, session)
+    })
   }
 
   async function relay(roomId: string, packet: ServerMessage, excluded?: ClientSession): Promise<void> {
@@ -1427,14 +1570,13 @@ export function createPrimeverseServer(options: PrimeverseServerOptions = {}): P
     if (session.closing) return
     session.closing = true
     sessions.delete(session.socket)
-    // Dropping out takes you out of the lobby too, and hands it to whoever is left.
-    detachFromLobby(session, now())
     const roomId = session.roomId
     if (!roomId) return
     removeFromLocalRoom(activeRooms, roomId, session)
     try {
       const resumeToken = session.player?.resumeToken
       if (!resumeToken) return
+      await flushMovement(session)
       const currentTime = now()
       const combatRunId = session.nucleusCombatRunId
         ?? (session.player?.activityId === 'nucleus-257' ? session.player.runId : null)
@@ -1463,7 +1605,13 @@ export function createPrimeverseServer(options: PrimeverseServerOptions = {}): P
         currentTime,
         retainResumeLease,
       )
+      // Not removed means a newer connection owns this player, lobby seat included.
       if (!removed) return
+      if (session.lobbyCode) {
+        // Leaving on purpose hands the lobby over now; a drop gets time to come back.
+        if (retainResumeLease) releaseLobbySeatLater(roomId, session.playerId)
+        else await detachFromLobby(roomId, session.playerId, currentTime)
+      }
       knownPlayers.get(roomId)?.delete(session.playerId)
       if (combatRunId !== null) {
         session.nucleusCombatRunId = null
@@ -1484,6 +1632,7 @@ export function createPrimeverseServer(options: PrimeverseServerOptions = {}): P
       await relay(roomId, { type: 'player_left', playerId: session.playerId, reason })
       if (worldChanged) await relay(roomId, { type: 'world_state', state: world.state })
       if (!activeRooms.has(roomId)) {
+        sharedRooms.delete(roomId)
         knownPlayers.delete(roomId)
         observedWorlds.delete(roomId)
         observedNucleusRevisions.delete(roomId)
@@ -1613,6 +1762,21 @@ function expiredEmote(player: StoredPlayer, now: number): PlayerSnapshot['emote'
   return player.emote
 }
 
+/** Clients stream 15 poses a second even when idle; repeated ones need no relay. */
+function isRepeatedPose(
+  session: ClientSession,
+  previous: StoredPlayer,
+  next: StoredPlayer,
+  at: number,
+): boolean {
+  if (at - session.lastPoseRelayAt < IDLE_POSE_REFRESH_MS
+    && previous.yaw === next.yaw
+    && previous.animation === next.animation
+    && samePosition(previous.position, next.position)) return true
+  session.lastPoseRelayAt = at
+  return false
+}
+
 /** Player-facing wording for a lobby rule that said no. */
 function lobbyErrorMessage(error: LobbyFailure | null): string {
   switch (error) {
@@ -1685,7 +1849,16 @@ function applyAuthoritativePacket(
   const sessions = rooms.get(roomId)
   if (!sessions) return
   for (const session of sessions) {
-    if (packet.type === 'activity_player_updated'
+    if (packet.type === 'lobby_state' || packet.type === 'lobby_launched') {
+      if (!packet.lobby.members.some((member) => member.playerId === session.playerId)) continue
+      session.lobbyCode = packet.type === 'lobby_state' ? packet.lobby.code : null
+      if (packet.type === 'lobby_launched') {
+        session.launchInvite = {
+          activityId: packet.lobby.activityId,
+          expiresAt: receivedAt + LOBBY_INVITE_MS,
+        }
+      }
+    } else if (packet.type === 'activity_player_updated'
       && packet.playerId === session.playerId
       && session.player?.activityId === packet.activityId
       && session.player.runId === packet.runId
@@ -1971,8 +2144,12 @@ function broadcastLocal(
   packet: ServerMessage,
   excluded?: ClientSession,
 ): void {
+  const lobby = packet.type === 'lobby_state' || packet.type === 'lobby_launched' ? packet.lobby : null
   for (const session of rooms.get(roomId) ?? []) {
-    if (session !== excluded) send(session, packet)
+    if (session === excluded) continue
+    // The room channel carries lobby packets between runtimes; only members see them.
+    if (lobby && !lobby.members.some((member) => member.playerId === session.playerId)) continue
+    send(session, packet)
   }
 }
 

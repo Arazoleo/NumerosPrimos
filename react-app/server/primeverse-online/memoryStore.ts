@@ -14,6 +14,7 @@ import {
   type PrimeverseStore,
   type StoreHealth,
 } from './store.js'
+import type { LobbyRecord } from './lobby.js'
 import { RESUME_LEASE_MS } from '../../src/features/primeverse/games/primeverse-online/shared/protocol.js'
 import type { ActivityRunId } from '../../src/features/primeverse/games/primeverse-online/shared/activities.js'
 
@@ -36,6 +37,7 @@ export class MemoryPrimeverseStore implements PrimeverseStore {
   readonly mode = 'memory' as const
   private readonly rooms = new Map<string, MemoryRoom>()
   private readonly listeners = new Set<(envelope: RelayEnvelope) => void>()
+  private readonly lobbies = new Map<string, readonly LobbyRecord[]>()
   private readonly roomCapacity: number
   private readonly maxRooms: number
   private readonly playerTimeoutMs: number
@@ -179,6 +181,20 @@ export class MemoryPrimeverseStore implements PrimeverseStore {
     return structuredClone(next)
   }
 
+  async getLobbies(roomId: string): Promise<readonly LobbyRecord[]> {
+    return this.lobbies.get(roomId) ?? []
+  }
+
+  async mutateLobbies(
+    roomId: string,
+    mutate: (current: readonly LobbyRecord[]) => readonly LobbyRecord[],
+  ): Promise<readonly LobbyRecord[]> {
+    const next = mutate(this.lobbies.get(roomId) ?? [])
+    if (next.length === 0) this.lobbies.delete(roomId)
+    else this.lobbies.set(roomId, next)
+    return next
+  }
+
   async getNucleusCombat(
     roomId: string,
     runId: ActivityRunId,
@@ -224,6 +240,7 @@ export class MemoryPrimeverseStore implements PrimeverseStore {
   async close(): Promise<void> {
     this.listeners.clear()
     this.rooms.clear()
+    this.lobbies.clear()
   }
 
   private getOrCreateRoom(roomId: string, now: number): MemoryRoom {

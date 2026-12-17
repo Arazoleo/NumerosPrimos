@@ -1,4 +1,7 @@
-import type { ExpeditionActivityId } from '../../src/features/primeverse/games/primeverse-online/shared/activities.js'
+import {
+  isExpeditionActivityId,
+  type ExpeditionActivityId,
+} from '../../src/features/primeverse/games/primeverse-online/shared/activities.js'
 
 /**
  * Expedition lobbies.
@@ -192,6 +195,58 @@ export function launchLobby(
 
 export function isLobbyExpired(lobby: LobbyRecord, nowMs: number): boolean {
   return nowMs - lobby.updatedAtMs > LOBBY_IDLE_TIMEOUT_MS
+}
+
+/** A room keeps its lobbies as one small list, so the store can swap it atomically. */
+export const MAX_ROOM_LOBBIES = 20
+
+/** Lobbies still worth keeping: not launched, not closed, not forgotten. */
+export function openLobbies(lobbies: readonly LobbyRecord[], nowMs: number): readonly LobbyRecord[] {
+  return lobbies.filter((lobby) => lobby.phase === 'gathering' && !isLobbyExpired(lobby, nowMs))
+}
+
+export function findMemberLobby(lobbies: readonly LobbyRecord[], playerId: string): LobbyRecord | null {
+  return lobbies.find((lobby) => lobby.members.some((member) => member.playerId === playerId)) ?? null
+}
+
+/** Swaps in the new version of a lobby; a launched or closed one leaves the list. */
+export function replaceLobby(lobbies: readonly LobbyRecord[], next: LobbyRecord): readonly LobbyRecord[] {
+  const others = lobbies.filter((lobby) => lobby.code !== next.code)
+  return next.phase === 'gathering' ? [...others, next] : others
+}
+
+/** Takes a player out of whichever lobby holds them. */
+export function removeLobbyMember(
+  lobbies: readonly LobbyRecord[],
+  playerId: string,
+  nowMs: number,
+): { readonly lobbies: readonly LobbyRecord[]; readonly left: LobbyRecord | null } {
+  const current = findMemberLobby(lobbies, playerId)
+  const left = current ? leaveLobby(current, playerId, nowMs).lobby : null
+  return left ? { lobbies: replaceLobby(lobbies, left), left } : { lobbies, left: null }
+}
+
+/** Guards what comes back from shared storage. */
+export function isLobbyRecord(value: unknown): value is LobbyRecord {
+  if (typeof value !== 'object' || value === null) return false
+  const lobby = value as Partial<LobbyRecord>
+  return typeof lobby.code === 'string'
+    && lobby.code.length === LOBBY_CODE_LENGTH
+    && isExpeditionActivityId(lobby.activityId)
+    && typeof lobby.hostId === 'string'
+    && (lobby.phase === 'gathering' || lobby.phase === 'launched' || lobby.phase === 'closed')
+    && Number.isFinite(lobby.createdAtMs)
+    && Number.isFinite(lobby.updatedAtMs)
+    && Array.isArray(lobby.members)
+    && lobby.members.length <= MAX_LOBBY_MEMBERS
+    && lobby.members.every((member: unknown) => {
+      if (typeof member !== 'object' || member === null) return false
+      const candidate = member as Partial<LobbyMember>
+      return typeof candidate.playerId === 'string'
+        && typeof candidate.name === 'string'
+        && typeof candidate.ready === 'boolean'
+        && Number.isFinite(candidate.joinedAtMs)
+    })
 }
 
 /** What a client is allowed to see: the same shape for every member. */

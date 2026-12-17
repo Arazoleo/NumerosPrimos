@@ -120,8 +120,8 @@
 
 .scc-vignette {
   background:
-    radial-gradient(circle at 50% 48%, transparent 42%, rgba(0, 4, 2, 0.18) 74%, rgba(0, 2, 1, 0.66) 115%),
-    linear-gradient(180deg, rgba(0, 5, 3, 0.2), transparent 22%, transparent 78%, rgba(0, 3, 2, 0.32));
+    radial-gradient(circle at 50% 48%, transparent 42%, rgba(0, 4, 2, 0.11) 74%, rgba(0, 2, 1, 0.4) 115%),
+    linear-gradient(180deg, rgba(0, 5, 3, 0.12), transparent 22%, transparent 78%, rgba(0, 3, 2, 0.19));
   transition: box-shadow 450ms ease;
 }
 
@@ -147,26 +147,26 @@
 
 .scc-game--yellow-offices .scc-vignette {
   background:
-    radial-gradient(circle at 50% 48%, transparent 43%, rgba(39, 34, 5, 0.18) 76%, rgba(5, 5, 1, 0.68) 116%),
-    linear-gradient(180deg, rgba(31, 28, 5, 0.18), transparent 24%, transparent 75%, rgba(16, 13, 2, 0.35));
+    radial-gradient(circle at 50% 48%, transparent 43%, rgba(39, 34, 5, 0.11) 76%, rgba(5, 5, 1, 0.41) 116%),
+    linear-gradient(180deg, rgba(31, 28, 5, 0.11), transparent 24%, transparent 75%, rgba(16, 13, 2, 0.21));
 }
 
 .scc-game--modular-pools .scc-vignette {
   background:
-    radial-gradient(circle at 50% 48%, transparent 44%, rgba(0, 24, 28, 0.16) 75%, rgba(0, 5, 7, 0.72) 116%),
-    linear-gradient(180deg, rgba(4, 32, 37, 0.16), transparent 30%, rgba(2, 17, 20, 0.09) 69%, rgba(0, 8, 10, 0.35));
+    radial-gradient(circle at 50% 48%, transparent 44%, rgba(0, 24, 28, 0.1) 75%, rgba(0, 5, 7, 0.43) 116%),
+    linear-gradient(180deg, rgba(4, 32, 37, 0.1), transparent 30%, rgba(2, 17, 20, 0.05) 69%, rgba(0, 8, 10, 0.21));
 }
 
 .scc-game--hotel-23 .scc-vignette {
   background:
-    radial-gradient(circle at 50% 47%, transparent 41%, rgba(34, 9, 6, 0.18) 74%, rgba(8, 2, 2, 0.72) 116%),
-    linear-gradient(180deg, rgba(38, 12, 7, 0.18), transparent 24%, transparent 73%, rgba(21, 5, 4, 0.38));
+    radial-gradient(circle at 50% 47%, transparent 41%, rgba(34, 9, 6, 0.11) 74%, rgba(8, 2, 2, 0.43) 116%),
+    linear-gradient(180deg, rgba(38, 12, 7, 0.11), transparent 24%, transparent 73%, rgba(21, 5, 4, 0.23));
 }
 
 .scc-game--crypt-49 .scc-vignette {
   background:
-    radial-gradient(circle at 50% 48%, transparent 40%, rgba(12, 18, 7, 0.18) 72%, rgba(1, 3, 1, 0.74) 114%),
-    linear-gradient(180deg, rgba(25, 12, 34, 0.13), transparent 25%, transparent 72%, rgba(5, 10, 3, 0.4));
+    radial-gradient(circle at 50% 48%, transparent 40%, rgba(12, 18, 7, 0.11) 72%, rgba(1, 3, 1, 0.44) 114%),
+    linear-gradient(180deg, rgba(25, 12, 34, 0.08), transparent 25%, transparent 72%, rgba(5, 10, 3, 0.24));
 }
 
 .scc-game--distorted .scc-canvas {

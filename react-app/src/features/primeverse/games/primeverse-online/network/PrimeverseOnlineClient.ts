@@ -58,10 +58,6 @@ export interface OnlineClientSnapshot {
   readonly nucleusState: NucleusCombatState | null
   readonly nucleusEvents: readonly NucleusCombatEventMessage[]
   /** The expedition lobby this player is gathered in, if any. */
-  /** Latest co-op world state per sender, newest wins. */
-  readonly partyState: { readonly fromId: string; readonly seq: number; readonly data: unknown; readonly serverTime: number } | null
-  /** Bounded queue of co-op intents; the host consumes them in order. */
-  readonly partyActions: readonly { readonly fromId: string; readonly seq: number; readonly data: unknown; readonly serverTime: number }[]
   readonly lobby: LobbySnapshot | null
   /** Set once the host launches; consumed by the UI to navigate everyone together. */
   readonly lobbyLaunch: { readonly runId: string; readonly seed: number; readonly activityId: ExpeditionActivityId } | null
@@ -73,6 +69,18 @@ export interface OnlineClientSnapshot {
   readonly errorCode: ProtocolErrorCode | null
   readonly revision: number
 }
+
+/** One co-op packet from a member of the same run. */
+export interface PartyPacket {
+  readonly fromId: string
+  readonly seq: number
+  readonly data: unknown
+  readonly serverTime: number
+  /** Local `performance.now()` at arrival: how fresh this member is. */
+  readonly receivedAtMs: number
+}
+
+const MAX_QUEUED_PARTY_ACTIONS = 64
 
 export function countConnectedPlayers(snapshot: Pick<OnlineClientSnapshot, 'playerId' | 'players'>): number {
   return snapshot.players.length + (snapshot.playerId === null ? 0 : 1)
@@ -135,7 +143,7 @@ export class PrimeverseOnlineClient {
   private readonly remotes = new Map<string, RemotePlayer>()
   private snapshot: OnlineClientSnapshot = {
     status: 'idle', playerId: null, roomId: null, activityId: 'nexus', runId: null, players: [], world: null,
-    lastWorldEvent: null, nucleusState: null, nucleusEvents: [], partyState: null, partyActions: [], lobby: null, lobbyLaunch: null,
+    lastWorldEvent: null, nucleusState: null, nucleusEvents: [], lobby: null, lobbyLaunch: null,
     latencyMs: null, networkRate: 0, clockOffsetMs: 0,
     reconnectAttempt: 0, error: null, errorCode: null, revision: 0,
   }
@@ -341,10 +349,28 @@ export class PrimeverseOnlineClient {
     return this.send({ type: 'party_action', runId, seq: this.partySeq, data })
   }
 
+  /**
+   * Co-op packets arrive ~10 times a second per member and only the game loops
+   * read them. They stay out of the snapshot: publishing them re-rendered every
+   * subscribed React tree, 3D canvases included, on each packet.
+   */
+  private readonly partyStates = new Map<string, PartyPacket>()
+  private partyActions: PartyPacket[] = []
+
+  /** Latest world state of each member, keyed by player id. */
+  getPartyStates(): ReadonlyMap<string, PartyPacket> {
+    return this.partyStates
+  }
+
+  private clearParty(): void {
+    this.partyStates.clear()
+    this.partyActions = []
+  }
+
   /** The host drains intents; each is delivered exactly once. */
-  consumePartyActions(): readonly { readonly fromId: string; readonly seq: number; readonly data: unknown; readonly serverTime: number }[] {
-    const actions = this.snapshot.partyActions
-    if (actions.length > 0) this.patchSnapshot({ partyActions: [] })
+  consumePartyActions(): readonly PartyPacket[] {
+    const actions = this.partyActions
+    if (actions.length > 0) this.partyActions = []
     return actions
   }
 
@@ -426,6 +452,7 @@ export class PrimeverseOnlineClient {
         this.onResumeTokenChange?.(parsed.resumeToken)
         this.serverClockOffsetMs = parsed.serverTime - Date.now()
         this.remotes.clear()
+        this.clearParty()
         let activityId: ActivityId = 'nexus'
         let runId: ActivityRunId | null = null
         for (const player of parsed.players) {
@@ -489,6 +516,7 @@ export class PrimeverseOnlineClient {
         if (parsed.playerId === this.snapshot.playerId) {
           this.sequence = Math.max(this.sequence, parsed.sequence)
           this.pendingCorrection = null
+          if (parsed.runId !== this.snapshot.runId) this.clearParty()
           const remainsInNucleus = parsed.activityId === 'nucleus-257'
             && parsed.runId !== null
             && this.snapshot.nucleusState?.runId === parsed.runId
@@ -506,6 +534,7 @@ export class PrimeverseOnlineClient {
           }
           remote.activityId = parsed.activityId
           remote.runId = parsed.runId
+          if (parsed.runId !== this.snapshot.runId) this.partyStates.delete(parsed.playerId)
           this.patchSnapshot({ players: [...this.remotes.values()] })
         }
         break
@@ -568,6 +597,7 @@ export class PrimeverseOnlineClient {
         }
         break
       case 'player_left':
+        this.partyStates.delete(parsed.playerId)
         if (this.remotes.delete(parsed.playerId)) this.patchSnapshot({ players: [...this.remotes.values()] })
         break
       case 'player_emote': {
@@ -582,24 +612,30 @@ export class PrimeverseOnlineClient {
         }
         break
       }
-      case 'party_state':
-        if (parsed.runId === this.snapshot.runId
-          && (this.snapshot.partyState === null
-            || parsed.fromId !== this.snapshot.partyState.fromId
-            || parsed.seq > this.snapshot.partyState.seq)) {
-          this.patchSnapshot({
-            partyState: { fromId: parsed.fromId, seq: parsed.seq, data: parsed.data, serverTime: parsed.serverTime },
+      case 'party_state': {
+        // Ordered by server time: a member who reloads the page restarts their seq.
+        const known = this.partyStates.get(parsed.fromId)
+        if (parsed.runId === this.snapshot.runId && (!known || parsed.serverTime >= known.serverTime)) {
+          this.partyStates.set(parsed.fromId, {
+            fromId: parsed.fromId,
+            seq: parsed.seq,
+            data: parsed.data,
+            serverTime: parsed.serverTime,
+            receivedAtMs: performance.now(),
           })
         }
         break
+      }
       case 'party_action':
         if (parsed.runId === this.snapshot.runId) {
-          this.patchSnapshot({
-            partyActions: [
-              ...this.snapshot.partyActions,
-              { fromId: parsed.fromId, seq: parsed.seq, data: parsed.data, serverTime: parsed.serverTime },
-            ].slice(-24),
+          this.partyActions.push({
+            fromId: parsed.fromId,
+            seq: parsed.seq,
+            data: parsed.data,
+            serverTime: parsed.serverTime,
+            receivedAtMs: performance.now(),
           })
+          if (this.partyActions.length > MAX_QUEUED_PARTY_ACTIONS) this.partyActions.shift()
         }
         break
       case 'lobby_state':

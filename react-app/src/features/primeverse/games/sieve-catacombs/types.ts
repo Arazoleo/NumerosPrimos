@@ -85,15 +85,18 @@ export interface CatacombsSnapshot {
 export interface CatacombsCoopBridge {
   readonly client: {
     sendPartyState(data: unknown): boolean
-    sendPartyAction(data: unknown): boolean
-    consumePartyActions(): readonly { readonly fromId: string; readonly data: unknown }[]
+    getPartyStates(): ReadonlyMap<string, { readonly data: unknown; readonly receivedAtMs: number }>
   } | null
   readonly playerId: string | null
   readonly peerIds: readonly string[]
-  readonly partyState: { readonly fromId: string; readonly seq: number; readonly data: unknown } | null
-  /** Party members' world positions, so host creatures hunt the nearest human. */
-  readonly peerPositions: readonly { readonly x: number; readonly z: number }[]
   readonly active: boolean
+  readonly sendPose: (
+    position: readonly [number, number, number],
+    yaw: number,
+    animation: 'idle' | 'walk' | 'run',
+  ) => void
+  /** Where a friend is right now, interpolated, so creatures hunt them fairly. */
+  readonly samplePeer: (playerId: string) => { readonly x: number; readonly z: number } | null
 }
 
 export type HeldControl = 'forward' | 'backward' | 'left' | 'right' | 'sprint'

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 
 import { useDocumentTitle } from '../../useDocumentTitle'
+import { ExpeditionPartyHud, usePrimeverseExpeditionParty } from '../primeverse-online/party'
 import { calculateScore } from './gameLogic'
 import HeroOriginFilm from './HeroOriginFilm'
 import PrimeboundClassSelect from './PrimeboundClassSelect'
@@ -45,6 +46,9 @@ export default function PrimeboundPage(): JSX.Element {
   const [runClassId, setRunClassId] = useState<HeroClassId>(DEFAULT_HERO_CLASS_ID)
   const [completedRun, setCompletedRun] = useState<CompletedRun | null>(null)
   const activeModalRef = useRef<HTMLDivElement>(null)
+  // Joined here, not inside the game: class selection and the origin film take
+  // minutes, and the party must already be in the same run meanwhile.
+  const party = usePrimeverseExpeditionParty('primebound')
 
   useEffect(() => {
     if (phase !== 'paused' && phase !== 'victory' && phase !== 'defeat') return undefined
@@ -181,6 +185,7 @@ export default function PrimeboundPage(): JSX.Element {
               key={`${runClassId}:${runKey}`}
               heroClassId={runClassId}
               paused={phase === 'paused'}
+              party={party}
               onPauseChange={(paused) => setPhase(paused ? 'paused' : 'playing')}
               onExitToClassSelect={() => {
                 setDraftClassId(runClassId)
@@ -245,6 +250,7 @@ export default function PrimeboundPage(): JSX.Element {
           )}
         </section>
       )}
+      {party.status !== 'solo' && <ExpeditionPartyHud party={party} className="pep-hud--primebound" />}
     </main>
   )
 }

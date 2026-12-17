@@ -37,6 +37,30 @@ describe('RemoteInterpolationBuffer adapter', () => {
     expect(sampled?.sequence).toBe(1)
   })
 
+  it.each([66, 100, 140, 200])('keeps a friend moving when their poses arrive every %i ms', (interval) => {
+    const buffer = new RemoteInterpolationBuffer(INITIAL_PLAYER)
+    const speed = 0.004
+    let sent = 0
+    let stalled = 0
+    let previous = 0
+    for (let now = 1_000; now < 6_000; now += 16) {
+      while (1_000 + (sent + 1) * interval <= now) {
+        sent += 1
+        buffer.push({
+          position: [sent * interval * speed, 0.04, 0],
+          yaw: 0,
+          animation: 'walk',
+          sequence: sent,
+          serverTime: 1_000 + sent * interval,
+        })
+      }
+      const x = buffer.sample(now)?.position[0] ?? 0
+      if (now > 4_000 && x - previous < 16 * speed * 0.5) stalled += 1
+      previous = x
+    }
+    expect(stalled).toBe(0)
+  })
+
   it('clears all buffered poses', () => {
     const buffer = new RemoteInterpolationBuffer(INITIAL_PLAYER)
     buffer.clear()

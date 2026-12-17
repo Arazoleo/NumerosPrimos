@@ -14,6 +14,8 @@ import {
 import { createInitialGameState } from './gameLogic'
 import { consumeLobbyTicket } from '../primeverse-online/party/lobbyTicket'
 import { usePrimeverseSession } from '../primeverse-online/session/PrimeverseSessionProvider'
+import { COOP_STALE_MS } from '../primeverse-online/party/coopAuthority'
+import { decodeCoopState, shouldAdoptSeed } from './catacombsCoop'
 import type { CatacombsCoopBridge } from './types'
 import { createMusicDirector, startMusicOnFirstGesture } from '../../audio/proceduralMusic'
 import { CATACOMBS_TRACK } from '../../audio/tracks'
@@ -84,40 +86,66 @@ export default function SieveCatacombsCanvas({
   onStart,
 }: SieveCatacombsCanvasProps): JSX.Element {
   const [runId, setRunId] = useState(1)
+  const [snapshot, setSnapshot] = useState<CatacombsSnapshot>(initialSnapshot)
+  const levelIndexRef = useRef(0)
+  levelIndexRef.current = snapshot.campaign.levelIndex
   const { client, snapshot: online } = usePrimeverseSession()
   // Everything the scene loop needs to run shared simulation, kept in one ref so
   // the 60 Hz frame never touches React state.
   const coop = useRef<CatacombsCoopBridge>({
-    client: null, playerId: null, peerIds: [], partyState: null, peerPositions: [], active: false,
+    client: null, playerId: null, peerIds: [], active: false, sendPose: () => {}, samplePeer: () => null,
   })
   coop.current = {
     client,
     playerId: online.playerId,
-    peerIds: online.players
-      .filter((peer) => peer.activityId === 'sieve-catacombs' && peer.runId === online.runId)
-      .map((peer) => peer.id),
-    partyState: online.partyState,
-    peerPositions: online.players
-      .filter((peer) => peer.activityId === 'sieve-catacombs' && peer.runId === online.runId)
-      .map((peer) => {
-        const sampled = party.sampleRemote(peer.id)
-        return sampled ? { x: sampled.position[0], z: sampled.position[2] } : null
-      })
-      .filter((position): position is { x: number; z: number } => position !== null),
-    active: Boolean(
-      client
-      && online.status === 'online'
-      && online.activityId === 'sieve-catacombs'
-      && online.runId !== null,
-    ),
+    peerIds: party.peers.map((peer) => peer.id),
+    active: Boolean(client && party.acknowledged),
+    sendPose: party.sendTransform,
+    samplePeer: (playerId) => {
+      const sampled = party.sampleRemote(playerId)
+      return sampled ? { x: sampled.position[0], z: sampled.position[2] } : null
+    },
   }
   // A lobby launch hands everyone the same seed; a solo run rolls its own, so no
   // two expeditions place the seals and cabinets alike.
-  const runSeed = useMemo(() => (
+  const [runSeed, setRunSeed] = useState(() => (
     consumeLobbyTicket('sieve-catacombs')?.seed ?? Math.floor(Math.random() * 0xffffffff)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  ), [runId])
-  const [snapshot, setSnapshot] = useState<CatacombsSnapshot>(initialSnapshot)
+  ))
+  const [runStartedAt, setRunStartedAt] = useState<number | null>(null)
+
+  // Whoever came through the portal, or restarted, joins the map of the run that is
+  // already going on: with different maps the seals and drawers never matched.
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      const bridge = coop.current
+      if (!bridge.active || !bridge.client || !bridge.playerId) return
+      const nowMs = performance.now()
+      for (const peerId of bridge.peerIds) {
+        const packet = bridge.client.getPartyStates().get(peerId)
+        if (!packet || nowMs - packet.receivedAtMs > COOP_STALE_MS) continue
+        const shared = decodeCoopState(packet.data)
+        if (!shared || shared.won) continue
+        const mine = {
+          id: bridge.playerId,
+          seed: runSeed,
+          runAgeMs: runStartedAt === null ? null : nowMs - runStartedAt,
+        }
+        if (!shouldAdoptSeed(mine, { id: peerId, seed: shared.seed, runAgeMs: shared.runAgeMs })) continue
+        setRunSeed(shared.seed)
+        setSnapshot(initialSnapshot())
+        return
+      }
+    }, 200)
+    return () => window.clearInterval(timer)
+  }, [runSeed, runStartedAt])
+
+  // Friends on another floor share my coordinates but not my world.
+  const sampleRemote = party.sampleRemote
+  const sampleFloorMate = useCallback((playerId: string) => {
+    const packet = client?.getPartyStates().get(playerId)
+    const shared = packet ? decodeCoopState(packet.data) : null
+    return shared && shared.levelIndex !== levelIndexRef.current ? null : sampleRemote(playerId)
+  }, [client, sampleRemote])
   const getAudio = useAudioResource(createHorrorAudio)
   const getMusic = useAudioResource(() => createMusicDirector(CATACOMBS_TRACK))
   const audioMemory = useRef({
@@ -167,6 +195,7 @@ export default function SieveCatacombsCanvas({
     })
     getAudio().setActive(true)
     void getMusic().start()
+    setRunStartedAt(performance.now())
     onStart()
   }, [getAudio, getMusic, onStart])
 
@@ -202,6 +231,7 @@ export default function SieveCatacombsCanvas({
       puzzleClosePulse: 0,
     }
     setSnapshot(initialSnapshot())
+    setRunSeed(Math.floor(Math.random() * 0xffffffff))
     setRunId((current) => current + 1)
     audioMemory.current = { activeEvent: null, health: 100, jumpscareId: '', levelIndex: 0, phase: 'playing', seals: 0 }
     start()
@@ -213,20 +243,6 @@ export default function SieveCatacombsCanvas({
     if (!active) return undefined
     return startMusicOnFirstGesture(getMusic())
   }, [active, getMusic])
-
-  useEffect(() => {
-    if (!active || snapshot.game.phase !== 'playing') return
-    const moving = controls.current.forward
-      || controls.current.backward
-      || controls.current.left
-      || controls.current.right
-    const animation = moving ? controls.current.sprint ? 'run' : 'walk' : 'idle'
-    party.sendTransform(
-      [snapshot.playerPosition.x, snapshot.playerPosition.y, snapshot.playerPosition.z],
-      snapshot.playerYaw,
-      animation,
-    )
-  }, [active, party, snapshot])
 
   useEffect(() => {
     const sound = getAudio()
@@ -291,7 +307,7 @@ export default function SieveCatacombsCanvas({
         >
           <Suspense fallback={null}>
             <SieveCatacombsScene
-              key={runId}
+              key={`${runId}:${runSeed}`}
               active={active}
               runSeed={runSeed}
               coop={coop}
@@ -301,7 +317,7 @@ export default function SieveCatacombsCanvas({
             />
             <ExpeditionPartyAvatars
               peers={party.peers}
-              sampleRemote={party.sampleRemote}
+              sampleRemote={sampleFloorMate}
               reducedMotion={reducedMotion}
             />
           </Suspense>
